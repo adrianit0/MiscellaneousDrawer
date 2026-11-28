@@ -248,6 +248,8 @@ public final class JiraApp implements MiniApp {
         Jira.IssueType type = issue.type();
         out.put("type", type == null ? null
                 : Map.of("id", type.id(), "name", type.name(), "hierarchyLevel", type.hierarchyLevel()));
+        // JR-20, JR-39: la interfaz agrupa con él; el servidor no oculta nada.
+        out.put("parent", issue.parent());
         return out;
     }
 

@@ -32,6 +32,7 @@ const BOARD: Board = {
     { name: 'Hecho', statuses: [{ project: 'PA', id: '10004', name: 'finished', color: 'green' }] },
   ],
   priorities: [],
+  groupChildren: false,
 };
 
 const UPDATED = '2026-11-23T09:30:00.000+0100';
@@ -52,6 +53,7 @@ function boardIssues(updated = UPDATED): BoardIssues {
             assignee: 'Ana Inventada',
             customer: null,
             type: null,
+            parent: null,
             priority: null,
             created: '2026-11-01T09:00:00.000+0100',
             updated,

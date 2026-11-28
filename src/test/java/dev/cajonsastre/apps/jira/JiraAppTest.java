@@ -348,7 +348,8 @@ class JiraAppTest {
             assertThat(customer.isNull() ? null : customer.asText()).as((String) cases[i][0]).isEqualTo(cases[i][2]);
         }
         assertThat(jira.searches().get(0).json().get("fields")).extracting(JsonNode::asText).containsExactly(
-                "summary", "status", "assignee", "project", "priority", "created", "updated", "issuetype", "customfield_10050");
+                "summary", "status", "assignee", "project", "priority", "created", "updated", "issuetype", "parent",
+                "customfield_10050");
 
         // Sin campo del cliente configurado, no se pide y no hay cliente.
         save(config());
@@ -390,6 +391,69 @@ class JiraAppTest {
         assertThat(todo.get(3).get("type").isNull()).isTrue();
         assertThat(todo.get(4).get("type").get("hierarchyLevel").asInt()).isEqualTo(0);
         assertThat(jira.searches().get(0).json().get("fields")).extracting(JsonNode::asText).contains("issuetype");
+    }
+
+    // --- Padre (ADR-0035) ---
+
+    @Test
+    void jr20_jr21_each_ticket_has_the_key_of_its_parent_or_null() {
+        save(config());
+        example();
+        jira.issue("PA-1", "PA", START.id(), "Una épica", null, Duration.ofHours(1));
+        jira.issue("PA-2", "PA", START.id(), "Una historia", null, Duration.ofHours(2));
+        jira.issue("PA-3", "PA", START.id(), "Una subtarea", null, Duration.ofHours(3));
+        jira.issue("PA-4", "PA", START.id(), "Padre de otro proyecto", null, Duration.ofHours(4));
+        jira.issue("PA-5", "PA", START.id(), "Padre con clave rara", null, Duration.ofHours(5));
+        jira.issueParent.put("PA-2", "PA-1");
+        jira.issueParent.put("PA-3", "PA-2");
+        jira.issueParent.put("PA-4", "OTRO-77");
+        jira.issueParent.put("PA-5", "pa-1\" OR 1=1");
+        long id = create(exampleBoard("Equipo"));
+
+        JsonNode todo = issues(id).get("columns").get(0).get("issues");
+        assertThat(FakeJira.keys(todo)).containsExactly("PA-1", "PA-2", "PA-3", "PA-4", "PA-5");
+        assertThat(todo.get(0).get("parent").isNull()).isTrue();
+        assertThat(todo.get(1).get("parent").asText()).isEqualTo("PA-1");
+        assertThat(todo.get(2).get("parent").asText()).isEqualTo("PA-2");
+        assertThat(todo.get(3).get("parent").asText()).isEqualTo("OTRO-77");
+        // JR-63: una clave que no cumple el formato no se devuelve.
+        assertThat(todo.get(4).get("parent").isNull()).isTrue();
+        assertThat(jira.searches().get(0).json().get("fields")).extracting(JsonNode::asText).contains("parent");
+    }
+
+    @Test
+    void jr14_jr39_the_board_keeps_whether_it_groups_children_and_old_boards_do_not() throws Exception {
+        ObjectNode grouped = exampleBoard("Desarrollo");
+        grouped.put("groupChildren", true);
+        long id = create(grouped);
+        create(exampleBoard("Incidencias"));
+        JsonNode boards = TestApi.json(api.get(BASE + "/boards")).get("boards");
+        assertThat(boards.get(0).get("groupChildren").asBoolean()).isTrue();
+        assertThat(boards.get(1).get("groupChildren").isBoolean()).isTrue();
+        assertThat(boards.get(1).get("groupChildren").asBoolean()).isFalse();
+
+        grouped.put("groupChildren", false);
+        HttpResponse<String> r = api.put(BASE + "/boards/" + id, grouped.toString());
+        assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+        assertThat(TestApi.json(api.get(BASE + "/boards")).get("boards").get(0).get("groupChildren").asBoolean()).isFalse();
+
+        ObjectNode nullValue = exampleBoard("Nulo");
+        nullValue.putNull("groupChildren");
+        create(nullValue);
+        ObjectNode text = exampleBoard("Texto");
+        text.put("groupChildren", "true");
+        assertInvalidBoard(text, "groupChildren");
+        ObjectNode number = exampleBoard("Número");
+        number.put("groupChildren", 1);
+        assertInvalidBoard(number, "groupChildren");
+
+        // Una definición guardada antes de JR-39 no agrupa.
+        JsonNode stored = JSON.readTree("""
+                {"name": "Antiguo", "projects": ["PA"],
+                 "columns": [{"name": "To do", "statuses": [{"project": "PA", "id": "10001", "name": "start"}]}]}
+                """);
+        assertThat(Board.from(7, stored).groupChildren()).isFalse();
+        assertThat(Board.from(7, stored).view().get("groupChildren")).isEqualTo(false);
     }
 
     private JsonNode icon(String typeId) {
@@ -790,7 +854,8 @@ class JiraAppTest {
                         + " OR (project = \"PB\" AND (status in (20001, 20002, 20003, 10003) OR (status in (20005) AND updated >= -14d)))"
                         + " ORDER BY updated DESC");
         assertThat(search.json().get("fields")).extracting(JsonNode::asText)
-                .containsExactly("summary", "status", "assignee", "project", "priority", "created", "updated", "issuetype");
+                .containsExactly("summary", "status", "assignee", "project", "priority", "created", "updated", "issuetype",
+                        "parent");
         assertThat(search.json().get("maxResults").asInt()).isEqualTo(100);
     }
 

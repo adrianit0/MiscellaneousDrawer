@@ -121,6 +121,8 @@ export interface Board {
   projects: string[];
   columns: Column[];
   priorities: Priority[];
+  /** JR-14, JR-39: si oculta los tickets cuyo padre se ve. */
+  groupChildren: boolean;
 }
 
 /** Un tablero en el editor: sin identificador si es nuevo. */
@@ -143,6 +145,8 @@ export interface Issue {
   updated: string | null;
   /** JR-20: el tipo, o null si no tiene. */
   type: IssueType | null;
+  /** JR-20, JR-39: la clave de su padre, o null. */
+  parent: string | null;
 }
 
 /** JR-20: el tipo de un ticket; hierarchyLevel 1 o más es épica, -1 es subtarea. */
@@ -257,6 +261,48 @@ export function rows(columns: Issue[][], grouping: Grouping, projects: string[])
   return ordered.map((name) => ({ name, columns: columns.map((list) => list.filter((i) => keyOf(i) === name)) }));
 }
 
+/** JR-39: los tickets que se ven, por columna, y cuántos agrupa cada uno por su clave (solo los que agrupan alguno). */
+export interface GroupedColumns {
+  columns: Issue[][];
+  grouped: Map<string, number>;
+}
+
+/**
+ * JR-39: oculta cada ticket cuyo padre está entre los recibidos (los que ya pasaron los filtros), en cualquier
+ * columna, y cuenta en el primero que se ve de su cadena de padres los que oculta. Un ciclo, que solo puede venir de
+ * datos rotos, deja a la vista los tickets que lo forman.
+ */
+export function groupChildren(columns: Issue[][]): GroupedColumns {
+  const byKey = new Map<string, Issue>();
+  columns.forEach((list) => list.forEach((i) => byKey.set(i.key, i)));
+  const rootOf = (issue: Issue): string => {
+    const path = [issue.key];
+    let current = issue;
+    for (;;) {
+      const parent = current.parent === null ? undefined : byKey.get(current.parent);
+      if (!parent) return current.key;
+      const seen = path.indexOf(parent.key);
+      // Un ciclo: el primero de él que se alcanza se ve, y con él todos los del ciclo.
+      if (seen >= 0) return path[seen];
+      path.push(parent.key);
+      current = parent;
+    }
+  };
+  const grouped = new Map<string, number>();
+  const shown = columns.map((list) =>
+    list.filter((issue) => {
+      const root = rootOf(issue);
+      if (root === issue.key) return true;
+      grouped.set(root, (grouped.get(root) ?? 0) + 1);
+      return false;
+    }),
+  );
+  return { columns: shown, grouped };
+}
+
+/** JR-41: la línea de los tickets que agrupa. */
+export const groupedLabel = (n: number) => (n === 1 ? '1 ticket agrupado' : `${n} tickets agrupados`);
+
 /** JR-40: la hora de la última consulta. */
 export function formatTime(iso: string): string {
   const d = new Date(iso);
@@ -274,6 +320,7 @@ export function toBody(draft: Draft): Omit<Board, 'id'> {
     projects: draft.projects,
     columns: draft.columns.map((c) => ({ name: c.name.trim(), statuses: c.statuses })),
     priorities: draft.priorities,
+    groupChildren: draft.groupChildren,
   };
 }
 
@@ -287,6 +334,7 @@ export const emptyDraft = (): Draft => ({
     { name: 'Hecho', statuses: [] },
   ],
   priorities: [],
+  groupChildren: false,
 });
 
 /** JR-45: las iniciales de una persona: la primera letra de sus dos primeras palabras, o sus dos primeras letras. */

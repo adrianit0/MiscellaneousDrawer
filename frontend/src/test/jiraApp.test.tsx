@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { passes, type Criteria, type SavedFilter } from '../apps/jira/filters';
 import { JiraApp } from '../apps/jira/JiraApp';
@@ -7,6 +7,7 @@ import {
   assigneeColors,
   categoryColor,
   gestaskPath,
+  groupChildren,
   COLOR_VARIABLES,
   HUES,
   hueColor,
@@ -94,6 +95,7 @@ const EXAMPLE: Board = {
     { id: '1', name: 'Supone un impedimento', color: 'red' },
     { id: '3', name: 'Importante', color: 'gold' },
   ],
+  groupChildren: false,
 };
 const SUPPORT: Board = {
   ...EXAMPLE,
@@ -116,6 +118,7 @@ const issue = (key: string, status: string, summary: string, assignee: string | 
   created: '2026-11-01T09:00:00Z',
   updated: '2026-11-23T09:00:00Z',
   type: null,
+  parent: null,
   ...extra,
 });
 
@@ -477,8 +480,9 @@ describe('JR-38 icono del tipo', () => {
     backend.typeIcons = { [TASK.id]: PNG, [BUG.id]: null };
     await openBoard();
     const card = within(column('Testing')).getByRole('listitem', { name: 'PA-6' });
-    const icon = (await within(card).findByRole('img', { name: 'Tarea' })) as HTMLImageElement;
-    expect(icon.tagName).toBe('IMG');
+    // Mientras llega el de Jira se ve el propio (un svg): se espera a la imagen.
+    await waitFor(() => expect(within(card).getByRole('img', { name: 'Tarea' }).tagName).toBe('IMG'));
+    const icon = within(card).getByRole('img', { name: 'Tarea' }) as HTMLImageElement;
     expect(icon.getAttribute('src')).toBe(PNG);
     expect(icon.getAttribute('title')).toBe('Tarea');
     expect(icon.nextElementSibling).toBe(within(card).getByRole('link', { name: 'PA-6' }));
@@ -972,6 +976,112 @@ describe('JR-42 JR-43 filas y filtro', () => {
   });
 });
 
+describe('JR-39 agrupar los hijos en su padre', () => {
+  const epic = { id: '10000', name: 'Épica', hierarchyLevel: 1 };
+  /** Una épica con una historia y su subtarea, cada una en otra columna, y un hijo de un padre que no está. */
+  const FAMILY: BoardIssues = {
+    ...ISSUES,
+    columns: [
+      { name: 'To do', issues: [issue('PA-1', 'start', 'Épica de pagos', null, { type: epic }), issue('PB-4', 'created', 'Hijo sin padre', 'Ana', { parent: 'PB-99' })] },
+      { name: 'In progress', issues: [issue('PA-2', 'doing', 'Historia de cobro', 'Ana', { parent: 'PA-1' })] },
+      { name: 'Testing', issues: [issue('PA-3', 'testing', 'Subtarea de cobro', 'Luis', { parent: 'PA-2' })] },
+      { name: 'Closed', issues: [] },
+    ],
+  };
+  const head = (name: string) => screen.getByText(name, { selector: 'strong' }).parentElement!.textContent;
+  const card = (key: string) => screen.getByRole('listitem', { name: key });
+
+  it('JR-39: en cadena hasta el padre que se ve, con los ciclos a la vista', () => {
+    const cycle = [
+      issue('PA-8', 'doing', 'Ciclo uno', null, { parent: 'PA-9' }),
+      issue('PA-9', 'doing', 'Ciclo dos', null, { parent: 'PA-8' }),
+      issue('PA-10', 'doing', 'Hijo del ciclo', null, { parent: 'PA-8' }),
+    ];
+    const result = groupChildren([...FAMILY.columns.map((c) => c.issues), cycle]);
+    expect(result.columns.map((list) => list.map((i) => i.key))).toEqual([['PA-1', 'PB-4'], [], [], [], ['PA-8', 'PA-9']]);
+    expect([...result.grouped]).toEqual([
+      ['PA-1', 2],
+      ['PA-8', 1],
+    ]);
+  });
+
+  it('JR-39 JR-41 JR-43: solo se ve la épica, con los tickets que agrupa, y los números no cuentan los ocultos', async () => {
+    backend.boards = [{ ...EXAMPLE, groupChildren: true }];
+    backend.issues = { 1: FAMILY };
+    render(<Harness />);
+    await screen.findByText('Épica de pagos');
+    expect(keysIn(column('To do'))).toEqual(['PA-1', 'PB-4']);
+    expect(keysIn(column('In progress'))).toEqual([]);
+    expect(keysIn(column('Testing'))).toEqual([]);
+    expect(head('To do')).toBe('To do 2');
+    expect(head('In progress')).toBe('In progress 0');
+    // JR-41: la línea va la última de la tarjeta.
+    const lines = [...card('PA-1').children].map((el) => el.textContent);
+    expect(lines.at(-1)).toBe('2 tickets agrupados');
+    expect(card('PB-4').textContent).not.toContain('agrupado');
+
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Agrupar por' }), { target: { value: 'assignee' } });
+    });
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Ana 1', 'Sin asignar 1']);
+    expect(issueCalls()).toHaveLength(1);
+  });
+
+  it('JR-39: un padre que no pasa el filtro de texto o el filtro guardado no oculta a sus hijos', async () => {
+    backend.boards = [{ ...EXAMPLE, groupChildren: true }];
+    backend.issues = { 1: FAMILY };
+    backend.filters = [
+      { id: 1, name: 'De Ana', statuses: null, priorities: null, created: null, updated: null, assignees: { mode: 'include', values: ['Ana'], none: false } },
+    ];
+    render(<Harness />);
+    await screen.findByText('Épica de pagos');
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filtrar tickets' }), { target: { value: 'cobro' } });
+    expect(keysIn(column('To do'))).toEqual([]);
+    expect(keysIn(column('In progress'))).toEqual(['PA-2']);
+    expect(keysIn(column('Testing'))).toEqual([]);
+    expect(card('PA-2').textContent).toContain('1 ticket agrupado');
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filtrar tickets' }), { target: { value: '' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Filtros guardados' })).getByRole('button', { name: 'De Ana' }));
+    expect(keysIn(column('To do'))).toEqual(['PB-4']);
+    expect(keysIn(column('In progress'))).toEqual(['PA-2']);
+    expect(card('PA-2').textContent).not.toContain('agrupado');
+    expect(issueCalls()).toHaveLength(1);
+  });
+
+  it('JR-39: sin la opción, el tablero se ve como antes', async () => {
+    backend.issues = { 1: FAMILY };
+    render(<Harness />);
+    await screen.findByText('Épica de pagos');
+    expect(keysIn(column('In progress'))).toEqual(['PA-2']);
+    expect(keysIn(column('Testing'))).toEqual(['PA-3']);
+    expect(screen.queryByText(/agrupado/)).toBeNull();
+  });
+
+  it('JR-33: la casilla del editor, desmarcada en un tablero nuevo, se guarda y se vuelve a ver', async () => {
+    render(<Harness start="/boards/new" />);
+    await screen.findByRole('form', { name: 'Nuevo tablero' });
+    expect((screen.getByRole('checkbox', { name: 'Agrupar los hijos en su padre' }) as HTMLInputElement).checked).toBe(false);
+    cleanup();
+
+    render(<Harness start="/boards/1" />);
+    await screen.findByRole('form', { name: 'Editar Equipo' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Agrupar los hijos en su padre' }));
+    await act(async () => {
+      fireEvent.click(button('Guardar'));
+    });
+    const [put] = server.callsTo('PUT', `${BASE}/boards/1`);
+    expect((put.body as Board).groupChildren).toBe(true);
+    expect(backend.boards[0].groupChildren).toBe(true);
+    cleanup();
+
+    render(<Harness start="/boards/1" />);
+    await screen.findByRole('form', { name: 'Editar Equipo' });
+    expect((screen.getByRole('checkbox', { name: 'Agrupar los hijos en su padre' }) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
 describe('JR-44 estados de carga y error', () => {
   it('JR-44: un error se muestra con «Reintentar»', async () => {
     backend.fail = { status: 502, code: 'jira_error', message: 'El email o el token no son válidos' };
@@ -1047,6 +1157,7 @@ describe('JR-32 a JR-36 configurar tableros', () => {
         { name: 'Hecho', statuses: [ref('PB', '20005')] },
       ],
       priorities: [],
+      groupChildren: false,
     });
     expect(currentPath()).toBe('/boards');
     expect(notices).toContain('Tablero «Nuevo» guardado.');
@@ -1115,6 +1226,7 @@ describe('JR-32 a JR-36 configurar tableros', () => {
         { id: '2', name: 'Crítica', color: 'violet' },
         { id: '4', name: 'Trivial', color: 'gold' },
       ],
+      groupChildren: false,
     });
   });
 

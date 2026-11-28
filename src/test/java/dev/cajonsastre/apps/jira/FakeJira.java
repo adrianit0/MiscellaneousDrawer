@@ -84,6 +84,8 @@ final class FakeJira implements Transport {
     final Map<String, ObjectNode> issueTypes = new LinkedHashMap<>();
     /** JR-20: el tipo de cada ticket, por su clave; el que no está no tiene tipo. */
     final Map<String, String> issueType = new HashMap<>();
+    /** JR-20, JR-21: la clave del padre de cada ticket, por su clave; el que no está no tiene padre. */
+    final Map<String, String> issueParent = new HashMap<>();
     /** JR-29: lo que responde cada URL de icono; la que no está responde 404. */
     final Map<String, Binary> icons = new HashMap<>();
     /** JR-29: si es true, las descargas binarias no tienen contacto. */
@@ -302,6 +304,12 @@ final class FakeJira implements Transport {
             String typeId = issueType.get(i.key());
             if (typeId != null) {
                 f.set("issuetype", issueTypes.get(typeId));
+            }
+            // JR-21: el padre como lo da Jira, con su id, su clave y sus campos.
+            String parent = issueParent.get(i.key());
+            if (parent != null) {
+                ObjectNode p = f.putObject("parent").put("id", "1" + Math.abs(parent.hashCode())).put("key", parent);
+                p.putObject("fields").put("summary", "Padre " + parent);
             }
             // JR-20: creado diez días antes de su última actualización.
             f.put("created", i.updated().minus(Duration.ofDays(10)).toString());

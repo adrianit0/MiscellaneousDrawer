@@ -772,6 +772,14 @@
   color: var(--text-muted);
 }
 
+/* JR-39, JR-41: los tickets que agrupa. */
+.grouped {
+  font-size: 12px;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
 /* JR-45 */
 .avatar {
   flex: none;

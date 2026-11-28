@@ -531,6 +531,26 @@ function Editor({ initial, leave, onDirtyChange, onSaved }: EditorProps) {
         )}
       </section>
 
+      {/* JR-33, JR-39 */}
+      <fieldset>
+        <legend>Épicas, historias y subtareas</legend>
+        <label className={styles.inline}>
+          <input
+            type="checkbox"
+            checked={draft.groupChildren}
+            onChange={(e) => {
+              const groupChildren = e.target.checked;
+              update((d) => ({ ...d, groupChildren }));
+            }}
+          />
+          Agrupar los hijos en su padre
+        </label>
+        <p className={styles.muted}>
+          Si el padre de un ticket se ve en el tablero, el ticket se oculta: de una épica, una historia o una tarea solo se
+          verá el padre, con el número de tickets que agrupa. Si el padre no se ve, el ticket sí.
+        </p>
+      </fieldset>
+
       {/* JR-37 */}
       <fieldset>
         <legend>Prioridades</legend>

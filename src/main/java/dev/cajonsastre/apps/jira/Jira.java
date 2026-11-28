@@ -32,7 +32,7 @@ final class Jira {
     /** JR-21, JR-23 */
     static final int ISSUE_PAGE = 100;
     static final List<String> FIELDS = List.of("summary", "status", "assignee", "project", "priority", "created", "updated",
-            "issuetype");
+            "issuetype", "parent");
     /** JR-19 */
     static final int PRIORITY_PAGE = 50;
     static final int MAX_PRIORITIES = 200;
@@ -66,11 +66,12 @@ final class Jira {
 
     /**
      * JR-20: customer es el texto del campo del cliente (JR-28) o null; priorityId y priorityName son null si el ticket
-     * no tiene prioridad; created y updated, como los da Jira; type es null si no tiene un tipo válido.
+     * no tiene prioridad; created y updated, como los da Jira; type es null si no tiene un tipo válido; parent es la
+     * clave del padre si cumple JR-63, o null.
      */
     record Issue(String key, String summary, String project, String statusId, String status, String assignee,
                  String customer, String priorityId, String priorityName, String created, String updated,
-                 IssueType type) {
+                 IssueType type, String parent) {
     }
 
     /** JR-23: truncated si Jira tiene más de los devueltos. */
@@ -271,13 +272,16 @@ final class Jira {
         IssueType issueType = Board.STATUS_ID.matcher(typeId).matches()
                 ? new IssueType(typeId, type.path("name").asText(typeId), type.path("hierarchyLevel").asInt(0))
                 : null;
+        // JR-20: la clave del padre, solo si cumple JR-63.
+        String parent = f.path("parent").path("key").asText("");
         return new Issue(issue.path("key").asText(), f.path("summary").asText(""), f.path("project").path("key").asText(""),
                 f.path("status").path("id").asText(""), f.path("status").path("name").asText(""),
                 assignee == null || assignee.isNull() ? null : assignee.path("displayName").asText(null),
                 customerField == null ? null : customer(f.get(customerField)),
                 hasPriority ? priority.path("id").asText() : null,
                 hasPriority ? priority.path("name").asText(priority.path("id").asText()) : null,
-                f.path("created").asText(null), f.path("updated").asText(null), issueType);
+                f.path("created").asText(null), f.path("updated").asText(null), issueType,
+                IssueDetail.ISSUE_KEY.matcher(parent).matches() ? parent : null);
     }
 
     /** JR-28: el texto del valor del campo del cliente, según su tipo en Jira, o null. */

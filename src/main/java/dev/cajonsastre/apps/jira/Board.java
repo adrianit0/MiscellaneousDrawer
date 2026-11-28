@@ -17,9 +17,10 @@ import java.util.regex.Pattern;
 /**
  * JR-14: un tablero, con sus proyectos y sus columnas en orden. Cada columna tiene pares proyecto-estado por
  * identificador, con el nombre que vio la interfaz para mostrarlo si Jira deja de tenerlo (JR-15) y su color (JR-18).
- * El tablero tiene además sus prioridades con su color (JR-17).
+ * El tablero tiene además sus prioridades con su color (JR-17) y si agrupa los hijos en su padre (JR-39).
  */
-record Board(long id, String name, List<String> projects, List<Column> columns, List<Priority> priorities) {
+record Board(long id, String name, List<String> projects, List<Column> columns, List<Priority> priorities,
+             boolean groupChildren) {
 
     /** Un estado de un proyecto, por su identificador, con su color de la paleta. */
     record StatusRef(String project, String id, String name, String color) {
@@ -136,7 +137,19 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
             }
             columns.add(new Column(colName, List.copyOf(statuses)));
         }
-        return new Board(id, name, List.copyOf(projects), List.copyOf(columns), priorities(body.get("priorities")));
+        return new Board(id, name, List.copyOf(projects), List.copyOf(columns), priorities(body.get("priorities")),
+                groupChildren(body.get("groupChildren")));
+    }
+
+    /** JR-14, JR-39: si agrupa los hijos en su padre; si falta o es null, no (tableros guardados antes de JR-39). */
+    private static boolean groupChildren(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return false;
+        }
+        if (!node.isBoolean()) {
+            throw invalid("groupChildren", "«Agrupar los hijos en su padre» debe ser verdadero o falso");
+        }
+        return node.asBoolean();
     }
 
     /** JR-17: las prioridades del tablero; si no vienen, ninguna (tableros guardados antes de JR-17). */
@@ -195,7 +208,7 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
         return new ApiError(400, "invalid_board", message, Map.of("field", field));
     }
 
-    /** Lo que se guarda en definition: proyectos, columnas y prioridades. */
+    /** Lo que se guarda en definition: proyectos, columnas, prioridades y si agrupa los hijos. */
     Map<String, Object> definition() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("projects", projects);
@@ -208,6 +221,7 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
         }).toList());
         out.put("priorities", priorities.stream()
                 .map(p -> Map.of("id", p.id(), "name", p.name(), "color", p.color())).toList());
+        out.put("groupChildren", groupChildren);
         return out;
     }
 

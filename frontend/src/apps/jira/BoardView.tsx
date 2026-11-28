@@ -14,6 +14,8 @@ import {
   formatTime,
   GESTASK_APP,
   gestaskPath,
+  groupChildren,
+  groupedLabel,
   GROUPINGS,
   matches,
   MAX_ISSUES,
@@ -77,13 +79,17 @@ function Avatar({ name, color }: { name: string | null; color: string | undefine
   );
 }
 
-/** JR-38, JR-41: icono del tipo, clave, estado y el botón de Gestask; resumen; cliente; creado y actualizado; prioridad; asignado y su círculo. */
+/**
+ * JR-38, JR-41: icono del tipo, clave, estado y el botón de Gestask; resumen; cliente; creado y actualizado; prioridad;
+ * asignado y su círculo; y los tickets que agrupa (JR-39).
+ */
 function Card({
   issue,
   siteUrl,
   avatar,
   typeIcon,
   inGestask,
+  grouped,
   open,
   onOpen,
 }: {
@@ -93,6 +99,8 @@ function Card({
   /** JR-38: el icono de Jira del tipo, si ha llegado. */
   typeIcon: string | null | undefined;
   inGestask: boolean;
+  /** JR-39: cuántos tickets oculta en su cadena de hijos. */
+  grouped: number;
   open: boolean;
   onOpen: () => void;
 }) {
@@ -144,6 +152,7 @@ function Card({
         <span className={issue.assignee ? styles.assignee : `${styles.assignee} ${styles.muted}`}>{issue.assignee ?? UNASSIGNED}</span>
         <Avatar name={issue.assignee} color={avatar} />
       </div>
+      {grouped > 0 && <div className={styles.grouped}>{groupedLabel(grouped)}</div>}
     </li>
   );
 }
@@ -158,6 +167,7 @@ export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, op
 
   const board = boards.find((b) => b.id === chosen) ?? boards[0];
   const grouping: Grouping = (board && groupings[String(board.id)]) || 'none';
+  const groupsChildren = board?.groupChildren ?? false;
   // JR-48: si el recordado ya no existe, «Todos».
   const filter = filters.find((f) => f.id === activeFilter) ?? null;
 
@@ -180,9 +190,11 @@ export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, op
   // JR-43, JR-49: el texto y el filtro activo, sin consultar Jira.
   const filtered = useMemo(() => {
     const now = new Date();
-    return shown ? shown.columns.map((c) => c.issues.filter((i) => matches(i, text) && (!filter || passes(i, filter, now)))) : [];
-  }, [shown, text, filter]);
-  const grid = useMemo(() => rows(filtered, grouping, board?.projects ?? []), [filtered, grouping, board?.projects]);
+    const passing = shown ? shown.columns.map((c) => c.issues.filter((i) => matches(i, text) && (!filter || passes(i, filter, now)))) : [];
+    // JR-39: después de los filtros, para que un padre que no pasa no oculte a sus hijos.
+    return groupsChildren ? groupChildren(passing) : { columns: passing, grouped: new Map<string, number>() };
+  }, [shown, text, filter, groupsChildren]);
+  const grid = useMemo(() => rows(filtered.columns, grouping, board?.projects ?? []), [filtered, grouping, board?.projects]);
   // JR-45: sobre todos los tickets del tablero, no solo los filtrados, para que el color no cambie al filtrar.
   const avatars = useMemo(
     () => assigneeColors((shown?.columns ?? []).flatMap((c) => c.issues.flatMap((i) => (i.assignee ? [i.assignee] : [])))),
@@ -319,7 +331,7 @@ export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, op
           <div className={`${styles.grid} ${styles.heads}`} style={template}>
             {shown.columns.map((c, index) => (
               <div key={c.name} className={styles.columnHead}>
-                <strong>{c.name}</strong> <span className={styles.count}>{filtered[index]?.length ?? 0}</span>
+                <strong>{c.name}</strong> <span className={styles.count}>{filtered.columns[index]?.length ?? 0}</span>
               </div>
             ))}
           </div>
@@ -343,6 +355,7 @@ export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, op
                           avatar={issue.assignee ? avatars.get(issue.assignee) : undefined}
                           typeIcon={issue.type ? icons.icon(issue.type.id) : undefined}
                           inGestask={gestask.has(ticketKey(issue.key))}
+                          grouped={filtered.grouped.get(issue.key) ?? 0}
                           open={issue.key === openKey}
                           onOpen={() => navigate(ticketPath(issue.key))}
                         />
