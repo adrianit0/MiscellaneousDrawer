@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { useAppShortcut } from '../../platform';
+import { useAppShortcut, useMiniApp } from '../../platform';
 import { Adf } from './adf';
 import type { DetailCache } from './detailCache';
 import styles from './jira.module.css';
@@ -165,6 +165,7 @@ function Detail({ d, siteUrl, onOpen }: { d: IssueDetail; siteUrl: string; onOpe
 
 /** JR-70 a JR-75: el detalle de un ticket en un panel a la derecha del tablero. */
 export function IssuePanel({ issueKey, siteUrl, cache, boardUpdated, onOpen, onClose }: Props) {
+  const { openApp } = useMiniApp();
   const panel = useRef<HTMLElement>(null);
   const data = cache.data(issueKey);
   const loading = cache.loading(issueKey);
@@ -200,6 +201,10 @@ export function IssuePanel({ issueKey, siteUrl, cache, boardUpdated, onOpen, onC
           </span>
         )}
         {!loading && shown && <span className={styles.muted}>A las {formatTime(shown.fetchedAt)}</span>}
+        {/* JR-55: abre «Registrar trabajo» con la clave puesta; no registra nada. */}
+        <button type="button" onClick={() => openApp('worklog', `/new?ticket=${encodeURIComponent(issueKey)}`)}>
+          Registrar trabajo
+        </button>
         <button type="button" disabled={loading} onClick={() => cache.load(issueKey, boardUpdated)}>
           Actualizar
         </button>

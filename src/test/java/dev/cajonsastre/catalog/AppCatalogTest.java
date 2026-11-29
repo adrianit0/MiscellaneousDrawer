@@ -53,11 +53,18 @@ class AppCatalogTest {
     }
 
     @Test
-    void adr0011_adr0016_adr0018_adr0019_adr0020_adr0023_adr0026_adr0027_the_built_in_catalog_has_nine_apps_available_and_none_planned() {
+    void adr0011_adr0016_adr0018_adr0019_adr0020_adr0023_adr0026_adr0027_adr0037_the_built_in_catalog_has_ten_apps_available_and_none_planned() {
         AppCatalog catalog = AppCatalog.builtIn();
         assertThat(catalog.apps()).extracting(a -> a.manifest().id())
-                .containsExactly("database", "quality", "processes", "repos", "gestask", "jira", "resubmit", "lootboxes",
-                        "inventory");
+                .containsExactly("database", "quality", "processes", "repos", "gestask", "jira", "worklog", "resubmit",
+                        "lootboxes", "inventory");
+        AppManifest worklog = catalog.find("worklog").orElseThrow().manifest();
+        assertThat(worklog.name()).isEqualTo("Registrar trabajo");
+        assertThat(worklog.description()).isEqualTo("Registra en Jira Cloud el tiempo de un ticket a través de tu Chrome");
+        assertThat(worklog.icon()).isEqualTo("clock");
+        assertThat(worklog.color()).isEqualTo(AppColor.CYAN);
+        assertThat(worklog.category()).isEqualTo(AppCategory.PRODUCTIVITY);
+        assertThat(worklog.planned()).isFalse();
         AppManifest lootboxes = catalog.find("lootboxes").orElseThrow().manifest();
         assertThat(lootboxes.name()).isEqualTo("Lootboxes");
         assertThat(lootboxes.description()).isEqualTo("Cofres que se consiguen con los PE de Gestask");

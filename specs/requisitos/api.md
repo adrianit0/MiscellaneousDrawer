@@ -6,7 +6,7 @@ La interfaz habla con el servidor solo a través de esta API JSON, bajo `/api`.
 |---|---|
 | A-01 | JSON en UTF-8. Los nombres de campo van en inglés y en camelCase. |
 | A-02 | Los errores usan el código HTTP adecuado y el cuerpo `{"code", "message", "details"}`. `message` va en español y es apto para mostrarse. |
-| A-03 | Toda ruta exige el token de sesión (S-12), salvo `GET /api/health`. |
+| A-03 | Toda ruta exige el token de sesión (S-12), salvo `GET /api/health` y las rutas externas de una mini app (`/api/apps/<id>/external/…`), que exigen la clave de su cliente (P-34, ADR-0038). |
 | A-04 | `/api/apps/<id>/…` pertenece por entero a la mini app `<id>` (P-06). El shell no define rutas ahí; las suyas por mini app van en `/api/catalog` y `/api/app-state/<id>`. |
 
 | Método | Ruta | Descripción |

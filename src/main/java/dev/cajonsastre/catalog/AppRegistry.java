@@ -51,8 +51,9 @@ public final class AppRegistry implements ApiRoutes, AutoCloseable {
         }
     }
 
-    /** Una mini app del catálogo con su estado; store y routes solo si está disponible. */
-    public record Entry(MiniApp app, Status status, String error, Store store, List<AppRoutes.Route> routes) {
+    /** Una mini app del catálogo con su estado; store, routes y external (P-34) solo si está disponible. */
+    public record Entry(MiniApp app, Status status, String error, Store store, List<AppRoutes.Route> routes,
+                        AppRoutes.ExternalClient external) {
 
         public AppManifest manifest() {
             return app.manifest();
@@ -82,7 +83,7 @@ public final class AppRegistry implements ApiRoutes, AutoCloseable {
         Map<String, Entry> entries = new LinkedHashMap<>();
         for (MiniApp app : catalog.apps()) {
             Entry entry = app.manifest().planned()
-                    ? new Entry(app, Status.PLANNED, null, null, List.of())
+                    ? new Entry(app, Status.PLANNED, null, null, List.of(), null)
                     : startOne(app, paths, clock, notifications, consoles, messages);
             entries.put(app.manifest().id(), entry);
         }
@@ -161,14 +162,15 @@ public final class AppRegistry implements ApiRoutes, AutoCloseable {
                     notifications.apply(app.manifest()), consoles.apply(app.manifest()),
                     messages.apply(app.manifest())), routes);
             log.info("Mini app {} disponible", id);
-            return new Entry(app, Status.AVAILABLE, null, store, routes.routes());
+            return new Entry(app, Status.AVAILABLE, null, store, routes.routes(),
+                    routes.externalClient().orElse(null));
         } catch (Exception | LinkageError e) {
             log.error("No se pudo arrancar la mini app {}", id, e);
             if (store != null) {
                 store.close();
             }
             String message = e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
-            return new Entry(app, Status.FAILED, message, null, List.of());
+            return new Entry(app, Status.FAILED, message, null, List.of(), null);
         }
     }
 
@@ -232,6 +234,12 @@ public final class AppRegistry implements ApiRoutes, AutoCloseable {
                 routes.addHttpHandler(r.method(), r.path(), r.handler());
             }
         }
+    }
+
+    /** P-34: los clientes externos de las mini apps disponibles. */
+    @Override
+    public List<AppRoutes.ExternalClient> externalClients() {
+        return entries.values().stream().map(Entry::external).filter(java.util.Objects::nonNull).toList();
     }
 
     /** P-10: avisa a las mini apps en orden inverso y cierra sus bases; un fallo no detiene el resto. */

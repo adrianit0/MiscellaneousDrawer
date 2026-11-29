@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Cajón de sastre · Registrar trabajo",
+  "description": "Registra en Jira Cloud el trabajo que pides en la mini app «Registrar trabajo» de Cajón de sastre.",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApAHQ3n4G81hMl66jW/gQ4UE1UGZssKW1OhWEQBqZ5tJiMvy5E7JqC2+ZWcqXIuSVh1QF9lz+CE2hy9yH/GYRRqQja6SO3k8G9na0PtvQMOxXrWDihEUneH1dSPwbGD1mJLt0fwm3Hs6RFy6S5qh0lstm94a9RY8UzWh3XD+crw6fdqTiVXq2zVjR/du6uWJkolF2BH1iSS2dBuDjVMqGNtNN4Z98izKxzzZo2eFKAjktF9T54ZTofKAFegwUrnuLLX8LhhC2p0aAK9ecpZRmMA8oE5IMOoeF603r/HhPGPum7zNF4un8Sekxpa+ciYTdMsbv3O3KZfj3BH17O71c4wIDAQAB",
+  "permissions": ["alarms", "scripting"],
+  "host_permissions": ["https://*.atlassian.net/*", "http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

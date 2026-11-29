@@ -10,6 +10,7 @@ Mini apps:
 - **Repositorios** mantiene al día las copias locales de varios repositorios git (ver «Repositorios»).
 - **Gestask** lleva el backlog, el tablero, el cierre de tareas, el parte diario, el horario, las tareas diarias y el calendario de Gestask, sobre el mismo Supabase que su versión web (ver «Gestask»).
 - **Tableros Jira** junta en tableros propios los tickets de varios proyectos de Jira Cloud, con las columnas que elijas y los estados de cada proyecto en cada una (ver «Tableros Jira»).
+- **Registrar trabajo** registra en Jira Cloud el tiempo que dedicas a un ticket, a través de una extensión de tu Chrome (ver «Registrar trabajo»).
 - **Reenviar PR** vuelve a pedir en Bitbucket los PR de corrección que se rechazaron al cerrar una versión, con sus commits sobre la rama `hotfix` nueva (ver «Reenviar PR»).
 - **Lootboxes** e **Inventario**, en «Ocio», son un rato de descanso para la Daily: cofres que se consiguen con los PE cerrados en «Gestask» y los objetos que salen de ellos (ver «Ocio»).
 
@@ -35,7 +36,7 @@ Mini apps:
 | Alt+W | Cerrar la mini app activa |
 | Alt+←, Alt+→ | Atrás y adelante |
 
-Todo se guarda en la máquina local, salvo las tareas de «Gestask», que viven en el proyecto de Supabase que se configure en ella. La aplicación solo se conecta a internet en seis casos: para buscar e instalar actualizaciones (ver «Actualizar»), para descargar un volcado de S3 desde «Base de datos» y para traer los cambios de los repositorios git configurados en «Repositorios», los tres porque se pulsa un botón y sin enviar nunca nada; para leer y guardar las tareas de «Gestask» en su Supabase mientras se usa; para que «Tableros Jira» lea los tickets de Jira Cloud, sin cambiar nunca nada; y para que «Reenviar PR» liste los PR en Bitbucket y, cuando se confirma un reenvío, suba las ramas nuevas y cree los PR.
+Todo se guarda en la máquina local, salvo las tareas de «Gestask», que viven en el proyecto de Supabase que se configure en ella. La aplicación solo se conecta a internet en seis casos: para buscar e instalar actualizaciones (ver «Actualizar»), para descargar un volcado de S3 desde «Base de datos» y para traer los cambios de los repositorios git configurados en «Repositorios», los tres porque se pulsa un botón y sin enviar nunca nada; para leer y guardar las tareas de «Gestask» en su Supabase mientras se usa; para que «Tableros Jira» lea los tickets de Jira Cloud, sin cambiar nunca nada; y para que «Reenviar PR» liste los PR en Bitbucket y, cuando se confirma un reenvío, suba las ramas nuevas y cree los PR. Además, la extensión de «Registrar trabajo» registra en Jira, desde tu Chrome y con tu sesión, el trabajo que le pidas; la aplicación no se conecta a Jira para eso.
 
 ## Base de datos
 
@@ -129,6 +130,16 @@ Tableros propios sobre varios proyectos de Jira Cloud a la vez, aunque cada proy
 - Si en Jira desaparece un estado que estaba en una columna, el tablero lo avisa y lleva a su configuración.
 - **Gestask**: cada tarjeta lleva un botón junto al estado. «+» abre «Gestask» con el formulario de crear tarea relleno con la clave, el resumen y la prioridad, si Gestask tiene una con ese nombre. «>» aparece cuando el ticket ya es una tarea, y la abre. Para saberlo, «Gestask» pasa la lista de sus tickets cada vez que carga sus tareas en Cajón de sastre: lo que se cambie desde la web de Gestask se nota al abrir «Gestask» aquí. Si pulsas «+» en un ticket que ya tiene tarea, Gestask abre esa tarea en lugar de crear otra.
 - La cabecera (secciones, pestañas, filtros y barra) y los nombres de las columnas se quedan fijos arriba: solo se desplaza el tablero.
+
+## Registrar trabajo
+
+Registra en Jira Cloud el tiempo dedicado a un ticket sin abrirlo a mano. Escribes la clave, el tiempo (`1h 30m`, `45m`, `1d 2h`), el día y un comentario opcional, y una extensión de tu Chrome abre el ticket en segundo plano, pulsa «⋯» → «Log work», rellena el diálogo con «Adjust remaining automatically» marcada y lo guarda. Usa tu sesión de Jira en ese Chrome; no necesita token.
+
+- **Conexión**: la dirección de Jira Cloud (`https://<empresa>.atlassian.net`).
+- **Extensión**: «Descargar extensión» guarda un zip. Descomprímelo en una carpeta que no vayas a borrar, abre `chrome://extensions`, activa «Modo de desarrollador» y pulsa «Cargar descomprimida». El zip lleva la clave con la que la extensión se identifica ante Cajón de sastre: no lo compartas; «Generar otra clave» anula el anterior.
+- **Registrar**: cada registro aparece en la lista como pendiente, registrando, registrado o con error, y avisa en la campana al terminar. Nunca se repite solo: si la extensión no contesta en dos minutos queda «desconocido» y decides tú si lo vuelves a intentar.
+- Desde el detalle de un ticket de «Tableros Jira», «Registrar trabajo» abre esta mini app con la clave puesta.
+- Si Jira cambia su página y la extensión no encuentra un botón, el registro queda con error y no se guarda nada a medias.
 
 ## Reenviar PR
 

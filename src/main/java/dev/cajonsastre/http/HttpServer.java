@@ -41,7 +41,8 @@ public final class HttpServer {
     }
 
     public HttpServer start() {
-        LocalSecurity security = new LocalSecurity(port, token);
+        LocalSecurity security = new LocalSecurity(port, token,
+                routes.stream().flatMap(r -> r.externalClients().stream()).toList());
         boolean hasWeb = HttpServer.class.getResource(WEB_ROOT + "/index.html") != null;
 
         app = Javalin.create(config -> {

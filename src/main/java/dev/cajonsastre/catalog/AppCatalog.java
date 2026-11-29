@@ -9,6 +9,7 @@ import dev.cajonsastre.apps.processes.ProcessesApp;
 import dev.cajonsastre.apps.quality.QualityApp;
 import dev.cajonsastre.apps.repos.ReposApp;
 import dev.cajonsastre.apps.resubmit.ResubmitApp;
+import dev.cajonsastre.apps.worklog.WorklogApp;
 import dev.cajonsastre.platform.AppManifest;
 import dev.cajonsastre.platform.MiniApp;
 
@@ -37,7 +38,7 @@ public final class AppCatalog {
         }
     }
 
-    /** El catálogo de la aplicación (ADR-0008, ADR-0011, ADR-0016, ADR-0018, ADR-0019, ADR-0020, ADR-0023, ADR-0026, ADR-0027). */
+    /** El catálogo de la aplicación (ADR-0008, ADR-0011, ADR-0016, ADR-0018, ADR-0019, ADR-0020, ADR-0023, ADR-0026, ADR-0027, ADR-0037). */
     public static AppCatalog builtIn() {
         return new AppCatalog(List.of(
                 new DatabaseApp(),
@@ -46,6 +47,7 @@ public final class AppCatalog {
                 new ReposApp(),
                 new GestaskApp(),
                 new JiraApp(),
+                new WorklogApp(),
                 new ResubmitApp(),
                 new LootboxesApp(),
                 new InventoryApp()));

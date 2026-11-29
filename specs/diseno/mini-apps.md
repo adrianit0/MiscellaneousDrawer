@@ -185,6 +185,21 @@ Reglas de uso:
 
 En las pruebas de una mini app, los mensajes se recogen y se inyectan pasando un `Messages` propio a `AppRegistry.start`.
 
+### Cliente externo
+
+Un programa que no es la página de la aplicación, como la extensión de Chrome de «Registrar trabajo» (ADR-0037), no tiene el token de sesión. Una mini app puede declarar uno, con su origen y su clave (P-34, ADR-0038):
+
+```java
+// En start(): el origen fijo del cliente y cómo se comprueba su clave.
+AppRoutes.External external = routes.external("chrome-extension://<32 letras de la a a la p>", key -> config.matches(key));
+external.get("/next", ctx -> …);                     // GET /api/apps/<id>/external/next
+external.post("/entries/{id}/result", ctx -> …);
+```
+
+- El servidor comprueba la clave (`X-CajonSastre-Key`) y el origen antes de llamar al manejador: el manejador no ve nunca una petición sin ellos. El token del shell no vale en esas rutas.
+- Un cliente por mini app, y `/external/…` es solo suyo: las rutas normales no pueden empezar por `/external`.
+- La clave la genera y la guarda la mini app, como cualquier secreto (P-09, S-20), y la comparación debe ser de tiempo constante (`MessageDigest.isEqual`).
+
 ### Datos
 
 Cada mini app tiene **su propia base SQLite** (ADR-0006). Las razones:
@@ -266,6 +281,7 @@ Las reglas de aislamiento no dependen de la buena voluntad: unas pruebas las com
 | Interfaz: sin CSS global en una mini app | `boundaries.test.ts` |
 | Toda mini app disponible tiene interfaz y todo icono existe | `AppCatalogTest` sobre el catálogo real |
 | Rutas dentro de su espacio | `AppRoutesTest` |
+| Las rutas externas exigen clave y origen | `ExternalClientTest` |
 | El fallo de una mini app no afecta a las demás | `AppRegistryTest` |
 
 ## Añadir una mini app

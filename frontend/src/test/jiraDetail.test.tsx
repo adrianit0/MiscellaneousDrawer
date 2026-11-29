@@ -118,6 +118,8 @@ let details: Record<string, IssueDetail>;
 let issues: BoardIssues;
 let failNext: boolean;
 let navigations: { path: string; replace: boolean }[];
+/** P-33: lo que el panel pidió abrir con openApp. */
+let opened: { id: string; path: string }[];
 
 function route(call: Call): { status?: number; body?: unknown } | undefined {
   const path = call.url.slice(BASE.length);
@@ -152,6 +154,7 @@ function Harness({ start = '' }: { start?: string }) {
           navigations.push({ path: next, replace: options?.replace ?? false });
           setPath(next);
         },
+        openApp: (id, to = '') => opened.push({ id, path: to }),
       }),
     [path],
   );
@@ -186,6 +189,7 @@ beforeEach(() => {
   issues = boardIssues();
   failNext = false;
   navigations = [];
+  opened = [];
   server = installFakeServer({ appRoutes: route });
 });
 
@@ -588,5 +592,15 @@ describe('JR-75 caché del detalle', () => {
     expect(await screen.findByRole('heading', { name: 'Resumen de PA-7' })).toBeTruthy();
     expect(within(panel('PA-7')).queryByRole('alert')).toBeNull();
     expect(detailCalls()).toHaveLength(2);
+  });
+});
+
+describe('JR-55 Registrar trabajo desde el detalle', () => {
+  it('JR-55: abre «Registrar trabajo» con la clave puesta, sin registrar nada ni consultar Jira otra vez', async () => {
+    const shown = await openCard();
+    const before = server.calls.length;
+    fireEvent.click(within(shown).getByRole('button', { name: 'Registrar trabajo' }));
+    expect(opened).toEqual([{ id: 'worklog', path: '/new?ticket=PA-7' }]);
+    expect(server.calls.length).toBe(before);
   });
 });

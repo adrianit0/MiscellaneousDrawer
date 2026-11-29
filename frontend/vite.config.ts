@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // C-08: puertos propios; LiteDD usa 47600 y 5173.
@@ -21,6 +21,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5174,
     strictPort: true,
+    // RT-30: las pruebas leen la extensión de «Registrar trabajo» de los recursos del servidor; nada más de fuera.
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), '../src/main/resources/apps/worklog/extension'] },
     proxy: {
       '/api': {
         target: BACKEND,
