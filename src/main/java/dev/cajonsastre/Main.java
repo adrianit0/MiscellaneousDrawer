@@ -1,5 +1,6 @@
 package dev.cajonsastre;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.cajonsastre.catalog.AppCatalog;
 import dev.cajonsastre.catalog.AppRegistry;
 import dev.cajonsastre.catalog.AppStateApi;
@@ -39,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Punto de entrada y ciclo de vida (C-01 a C-10): instancia única, mini apps, ventana, presencia y apagado ordenado.
- * Opciones: cajonsastre [--no-window] [--port N] | cajonsastre --stop.
+ * Opciones: cajonsastre [--no-window] [--port N] [<enlace>] | cajonsastre --stop. Los enlaces, C-17 y C-18.
  */
 public final class Main {
 
@@ -77,18 +78,56 @@ public final class Main {
         int port = options.port() != null ? options.port() : settings.get().port();
         String url = "http://" + HttpServer.HOST + ":" + port + "/";
 
-        // C-01: si ya hay una instancia de CajonSastre, solo se abre la ventana.
+        // C-17, C-18: con un enlace, la ventana se abre en su ruta.
+        String windowUrl = options.route() == null ? url : url + options.route();
+
+        // C-01: si ya hay una instancia de CajonSastre, solo se abre la ventana o se le pasa el enlace.
         if (isRunning(port)) {
             System.out.println("Cajón de sastre ya está en marcha en " + url);
+            if (options.route() != null && deliver(instance, port, options.route())) {
+                return;
+            }
             if (!options.noWindow()) {
-                Desktop.openWindow(url, DataPaths.chromeProfile());
+                Desktop.openWindow(windowUrl, DataPaths.chromeProfile());
             }
             return;
         }
-        start(port, url, settings, instance, options.noWindow());
+        start(port, url, windowUrl, settings, instance, options.noWindow());
     }
 
-    private static void start(int port, String url, AppSettings settings, InstanceFile instance, boolean noWindow) {
+    /**
+     * C-18: lleva la ruta de un enlace a la ventana abierta de la instancia en marcha. Devuelve false si no hay ninguna
+     * ventana conectada o no se pudo contactar, y entonces se abre una ventana en esa ruta.
+     */
+    static boolean deliver(InstanceFile instance, int port, String route) {
+        InstanceFile.Instance running = instance.read().orElse(null);
+        if (running == null || running.port() != port) {
+            return false;
+        }
+        try {
+            String body = new ObjectMapper().writeValueAsString(Map.of("route", route));
+            HttpResponse<String> r = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build().send(
+                    HttpRequest.newBuilder(URI.create("http://" + HttpServer.HOST + ":" + port + "/api/open"))
+                            .timeout(Duration.ofSeconds(5))
+                            .header(LocalSecurity.TOKEN_HEADER, running.token())
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (r.statusCode() != 200) {
+                return false;
+            }
+            boolean delivered = new ObjectMapper().readTree(r.body()).path("delivered").asBoolean(false);
+            if (delivered) {
+                System.out.println("Enlace abierto en la ventana de Cajón de sastre");
+            }
+            return delivered;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void start(int port, String url, String windowUrl, AppSettings settings, InstanceFile instance,
+                              boolean noWindow) {
         Clock clock = Clock.systemUTC();
         // C-02: base del shell, mini apps y servidor.
         Store store;
@@ -167,8 +206,8 @@ public final class Main {
 
         log.info("{} {} escuchando en {}", AppInfo.NAME, AppInfo.VERSION, url);
         if (!noWindow) {
-            // C-03
-            Desktop.openWindow(url, DataPaths.chromeProfile());
+            // C-03, C-18
+            Desktop.openWindow(windowUrl, DataPaths.chromeProfile());
         }
     }
 

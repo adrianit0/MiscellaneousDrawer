@@ -19,6 +19,12 @@ Mini apps:
 - Las mini apps abiertas siguen en la barra lateral y conservan su estado al cambiar de una a otra.
 - **Ir a…** (Ctrl+K) abre cualquier mini app escribiendo parte de su nombre.
 - Los enlaces a páginas externas, como el ticket o el PR de una tarea, se abren en el Chrome habitual y no en la ventana de Cajón de sastre.
+- **Enlaces `cajonsastre://`**: desde Chrome, un chat, un correo o un terminal (`xdg-open cajonsastre://…` o `cajonsastre cajonsastre://…`), un enlace abre Cajón de sastre en una mini app. Si ya está abierto, la ventana pasa a esa mini app sin perder lo que tenía y se trae al frente (con `wmctrl`, `sudo apt install wmctrl`); si no, arranca. Chrome pregunta la primera vez si abrir la aplicación. Un enlace solo lleva a un sitio: nunca ejecuta nada por sí solo. Por ejemplo:
+  - `cajonsastre://jira/ticket/ABC-1`: «Tableros Jira» con el detalle de ese ticket.
+  - `cajonsastre://jira/board/3`: «Tableros Jira» con el tablero 3 (el número que se ve en «Configurar tableros», en la ruta del editor).
+  - `cajonsastre://gestask/ticket/ABC-1` y `cajonsastre://gestask/new?ticket=ABC-1&title=Arreglar%20el%20cobro`: la tarea de ese ticket en «Gestask», o el formulario para crearla.
+  - `cajonsastre://repos/repo/<nombre>`: «Repositorios» con ese repositorio resaltado.
+  - `cajonsastre://gestask/kanban`, `cajonsastre://database/dumps`: cualquier sección de una mini app.
 
 | Atajo | Acción |
 |---|---|
@@ -168,7 +174,8 @@ Compila el proyecto (hace falta además Node.js 24 o superior) y deja:
 
 - la aplicación en `~/.local/opt/cajonsastre/`, con su propio runtime de Java si el JDK incluye `jpackage`;
 - el comando `cajonsastre` en `~/.local/bin/`;
-- el icono «Cajón de sastre» en «Mostrar aplicaciones», que se puede anclar al dock.
+- el icono «Cajón de sastre» en «Mostrar aplicaciones», que se puede anclar al dock;
+- la asociación de los enlaces `cajonsastre://` con la aplicación.
 
 Si en ese equipo no se puede compilar, se genera el JAR en otro con `./mvnw -Pdist package`, se copia `target/dist/cajonsastre.jar` a la carpeta del proyecto y se instala sin Maven ni Node.js (basta con Java 21):
 
@@ -176,7 +183,7 @@ Si en ese equipo no se puede compilar, se genera el JAR en otro con `./mvnw -Pdi
 scripts/install.sh cajonsastre.jar
 ```
 
-Volver a ejecutar el instalador apaga la aplicación si está en marcha y la sustituye. Para desinstalarla, `scripts/uninstall.sh`; los datos y los ajustes se conservan.
+Volver a ejecutar el instalador apaga la aplicación si está en marcha y la sustituye. Para desinstalarla, `scripts/uninstall.sh`, que quita también la asociación de los enlaces; los datos y los ajustes se conservan.
 
 ## Actualizar
 

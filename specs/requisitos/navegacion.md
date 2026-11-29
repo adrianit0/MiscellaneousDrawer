@@ -30,6 +30,7 @@ La ventana tiene cuatro zonas fijas: barra superior, barra lateral de iconos, es
 | N-01 | La navegación usa rutas en el fragmento de la URL: `#/` es Inicio, `#/apps/<id>` una mini app y `#/apps/<id>/<subruta>` una sección suya. Una ruta mal formada lleva a Inicio; la de una mini app que no está en el catálogo, también, con el aviso «La mini app «<id>» no existe». |
 | N-02 | «Atrás» y «Adelante» del navegador (Alt+← y Alt+→) recorren la navegación, incluidas las subrutas de las mini apps. |
 | N-03 | Al abrir la ventana sin ruta se vuelve a la última ruta visitada, si su mini app sigue en el catálogo; si no, a Inicio. |
+| N-18 | El evento `open` del canal `/api/events` (C-18) trae `{"id": <número>, "route": "#/…"}`, la ruta de un enlace (C-17). La ventana lo confirma en el acto con `POST /api/open/ack` y `{"id": <número>}`, y navega a ella con entrada en el historial (N-02), como `openApp` (P-33): una mini app cerrada se abre en esa subruta y una abierta (N-05) pasa a verse con la nueva subruta y conserva su estado. Cierra la paleta «Ir a…» y el diálogo de ajustes si están abiertos, e intenta tomar el foco. Una ruta mal formada se trata como en N-01, y un evento sin `route` o con datos que no son JSON se ignora. |
 
 ## Barra lateral y mini apps abiertas
 

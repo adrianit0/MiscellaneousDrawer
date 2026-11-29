@@ -506,6 +506,12 @@ export function ticketOfPath(path: string): string | null {
   return ISSUE_KEY.test(key) ? key : null;
 }
 
+/** JR-54: el número de tablero pedido en `/board/<id>`, tal como llega, o null si la subruta no es esa. */
+export function boardOfPath(path: string): string | null {
+  const m = /^\/board\/([^/?#]+)$/.exec(path);
+  return m ? m[1] : null;
+}
+
 /** JR-73: el tamaño de un adjunto en B, KB o MB, con un decimal y en base 1024. */
 export function formatSize(bytes: number): string {
   const decimal = (n: number) => n.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });

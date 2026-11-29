@@ -21,6 +21,8 @@ La interfaz habla con el servidor solo a través de esta API JSON, bajo `/api`.
 | GET | /api/consoles/{id} | Una consola y sus líneas desde `?after=N` (P-27). 404 `console_not_found`; 400 `invalid_request` |
 | POST | /api/presence/bye | Aviso de cierre de ventana (C-05) |
 | POST | /api/shutdown | Apagado ordenado (C-06, C-10) |
+| POST | /api/open | Llevar la ventana abierta a la ruta `{"route": "#/…"}` de un enlace y traerla al frente (C-17, C-18, N-18). Responde `{"delivered": true}`, o `false` si ninguna ventana conectada lo confirmó en 2 s. 400 `invalid_route` si la ruta no cumple C-17 |
+| POST | /api/open/ack | La ventana confirma `{"id": n}`, que recibió el evento `open` n (C-18, N-18). Uno que ya no se espera no tiene efecto |
 | POST | /api/open-link | Abrir `{"url": …}` en el Chrome habitual del usuario, fuera de la ventana (C-16). 400 `invalid_url` si no es una URL `http` o `https` válida; 500 `open_failed` si no se pudo lanzar ni Chrome ni `xdg-open` |
 | GET | /api/update | Versión, build y commit instalados, y si la actualización está disponible y por qué (R-10, R-14) |
 | POST | /api/update/check | Buscar una versión nueva (R-13). 409 `update_unavailable` o `update_not_configured` sin conectar (R-11, R-14) |

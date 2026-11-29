@@ -43,6 +43,8 @@ interface Props {
   openKey: string | null;
   /** JR-38 */
   icons: TypeIcons;
+  /** JR-54: el número de tablero de la subruta `/board/<id>`, o null. */
+  entryBoard: string | null;
 }
 
 /** JR-51: «+» crea la tarea en Gestask y «>» abre la que ya existe (P-33). */
@@ -158,9 +160,19 @@ function Card({
 }
 
 /** JR-40 a JR-48: las pestañas de tableros, la línea de filtros y el tablero elegido con sus columnas y sus filas. */
-export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, openKey, icons }: Props) {
-  const { active, navigate } = useMiniApp();
-  const [chosen, setChosen] = useAppState<number | null>('board', null);
+export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, openKey, icons, entryBoard }: Props) {
+  const { active, navigate, notify } = useMiniApp();
+  const [chosen, setChosen, stateLoaded] = useAppState<number | null>('board', null);
+
+  // JR-54: elige el tablero pedido cuando ya se sabe el recordado, y la subruta vuelve a «Tableros».
+  useEffect(() => {
+    if (entryBoard === null || !stateLoaded) return;
+    const id = /^[0-9]{1,15}$/.test(entryBoard) ? Number(entryBoard) : NaN;
+    if (boards.some((b) => b.id === id)) setChosen(id);
+    else notify(`Tableros Jira no tiene el tablero ${entryBoard}`, 'error');
+    navigate('', { replace: true });
+    // Solo al llegar la entrada: boards, notify y navigate se leen entonces.
+  }, [entryBoard, stateLoaded]);
   const [groupings, setGroupings] = useAppState<Record<string, Grouping>>('grouping', {});
   const [activeFilter, setActiveFilter] = useAppState<number | null>('filter', null);
   const [text, setText] = useState('');

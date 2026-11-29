@@ -81,6 +81,7 @@ Términos:
 | RG-43 | Con un trabajo en marcha, todas las acciones que inician otro están desactivadas y arriba se ve su nombre con «Ver consola» (P-12) y «Cancelar». En los trabajos de varios repositorios, cada fila muestra su resultado. Al terminar un trabajo que estaba viendo, avisa con el resultado (U-05) y refresca el estado. Del último trabajo terminado se ve el mensaje, con «Ver consola». |
 | RG-44 | El estado se pide al abrir, al pulsar «Refrescar», al terminar un trabajo, tras guardar o eliminar un repositorio y cuando la mini app vuelve a verse (N-05). El trabajo se consulta cada segundo mientras hay uno en marcha y la mini app está visible; oculta, no consulta. |
 | RG-45 | «Nuevo repositorio» y «Editar» muestran un formulario con los campos de RG-02, «Guardar» y «Cancelar». Un error de formato se muestra junto a su campo. |
+| RG-46 | Abrir la mini app en `/repo/<nombre>` (P-33, un enlace C-17), con el nombre codificado con `encodeURIComponent`, resalta en la tabla el repositorio con ese nombre, sin distinguir mayúsculas ni los espacios de los extremos (el primero, si hay varios), cuando ya se tiene la lista: su fila se marca (`aria-current`), se desplaza hasta verse y recibe el foco. La marca sigue hasta que llega otra entrada o se cierra la mini app. Después la subruta pasa a la vacía sin dejar la de entrada en el historial. Si no hay ninguno con ese nombre, avisa «Repositorios no tiene ningún repositorio «<nombre>»». No inicia ningún trabajo (C-17). |
 
 ## API
 

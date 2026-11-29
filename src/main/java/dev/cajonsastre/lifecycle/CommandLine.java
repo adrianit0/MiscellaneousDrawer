@@ -3,11 +3,19 @@ package dev.cajonsastre.lifecycle;
 /** C-07: opciones de línea de comandos. */
 public final class CommandLine {
 
-    /** @param port null para usar el del ajuste */
-    public record Options(boolean noWindow, Integer port, boolean stop) {
+    /**
+     * @param port  null para usar el del ajuste
+     * @param route C-17: la ruta de la ventana del enlace recibido, o null sin enlace
+     */
+    public record Options(boolean noWindow, Integer port, boolean stop, String route) {
+
+        public Options(boolean noWindow, Integer port, boolean stop) {
+            this(noWindow, port, stop, null);
+        }
     }
 
-    public static final String USAGE = "Uso: cajonsastre [--no-window] [--port N] | cajonsastre --stop";
+    public static final String USAGE = "Uso: cajonsastre [--no-window] [--port N] [cajonsastre://<mini app>/<subruta>]"
+            + " | cajonsastre --stop";
 
     private CommandLine() {
     }
@@ -16,6 +24,7 @@ public final class CommandLine {
         boolean noWindow = false;
         boolean stop = false;
         Integer port = null;
+        String route = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--no-window" -> noWindow = true;
@@ -33,9 +42,21 @@ public final class CommandLine {
                         throw new IllegalArgumentException("Puerto no válido: " + port);
                     }
                 }
-                default -> throw new IllegalArgumentException("Opción desconocida: " + args[i]);
+                default -> {
+                    if (args[i].startsWith("-")) {
+                        throw new IllegalArgumentException("Opción desconocida: " + args[i]);
+                    }
+                    if (route != null) {
+                        throw new IllegalArgumentException("Solo se puede abrir un enlace cada vez");
+                    }
+                    // C-17: no se repite el enlace, que puede llevar datos del usuario.
+                    route = DeepLink.route(args[i]);
+                }
             }
         }
-        return new Options(noWindow, port, stop);
+        if (route != null && (noWindow || stop)) {
+            throw new IllegalArgumentException("Un enlace no se combina con " + (stop ? "--stop" : "--no-window"));
+        }
+        return new Options(noWindow, port, stop, route);
     }
 }

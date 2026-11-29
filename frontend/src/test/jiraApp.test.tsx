@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { passes, type Criteria, type SavedFilter } from '../apps/jira/filters';
 import { JiraApp } from '../apps/jira/JiraApp';
 import themeCss from '../theme.css?raw';
@@ -244,8 +244,12 @@ function route(call: Call): { status?: number; body?: unknown } | undefined {
 
 const api = createAppApi('jira');
 
-function Harness({ active = true, start = '' }: { active?: boolean; start?: string }) {
+/** `to` lleva la mini app ya montada a otra subruta, como openApp o un enlace (P-33, C-17). */
+function Harness({ active = true, start = '', to }: { active?: boolean; start?: string; to?: string }) {
   const [path, setPath] = useState(start);
+  useEffect(() => {
+    if (to !== undefined) setPath(to);
+  }, [to]);
   const value = useMemo(
     () =>
       testContext({
@@ -630,6 +634,43 @@ describe('JR-40 JR-46 pestañas y caché', () => {
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Secciones' })).getByRole('button', { name: 'Tableros' }));
     await waitFor(() => expect(issueCalls()).toHaveLength(2));
     expect(await screen.findByText('Pantalla de alta')).toBeTruthy();
+  });
+});
+
+describe('JR-54 entrada en un tablero', () => {
+  const current = () => within(screen.getByRole('navigation', { name: 'Tableros' })).getByRole('button', { current: 'page' });
+
+  it('JR-54: abrir en /board/<id> elige ese tablero y vuelve a «Tableros»', async () => {
+    render(<Harness start="/board/2" />);
+    await waitFor(() => expect(current().textContent).toBe('Soporte'));
+    await waitFor(() => expect(currentPath()).toBe(''));
+    expect(issueCalls().at(-1)!.url).toBe(`${BASE}/boards/2/issues`);
+    expect(notices).toEqual([]);
+  });
+
+  it('JR-54: con la mini app montada cambia de tablero; uno que no existe se avisa y no cambia nada', async () => {
+    const view = await openBoard();
+    expect(current().textContent).toBe('Equipo');
+    view.rerender(<Harness to="/board/2" />);
+    await waitFor(() => expect(current().textContent).toBe('Soporte'));
+    expect(currentPath()).toBe('');
+
+    view.rerender(<Harness to="/board/99" />);
+    await waitFor(() => expect(notices).toEqual(['Tableros Jira no tiene el tablero 99']));
+    expect(current().textContent).toBe('Soporte');
+    expect(currentPath()).toBe('');
+
+    view.rerender(<Harness to="/board/abc" />);
+    await waitFor(() => expect(notices).toContain('Tableros Jira no tiene el tablero abc'));
+    expect(current().textContent).toBe('Soporte');
+  });
+
+  it('JR-54 JR-30: sin la conexión completa no elige nada y se ve «Conexión»', async () => {
+    backend.config = EMPTY;
+    render(<Harness start="/board/2" />);
+    expect(await screen.findByRole('form', { name: 'Conexión' })).toBeTruthy();
+    expect(currentPath()).toBe('/connection');
+    expect(issueCalls()).toHaveLength(0);
   });
 });
 

@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ReposApp } from '../apps/repos/ReposApp';
 import { createAppApi } from '../platform/appApi';
 import { jobSummary, pendingLabel, stateLabel, type Job, type Repo, type Status } from '../apps/repos/types';
 import { installFakeServer, resetShell, type Call, type FakeServer } from './fakeServer';
 import { InApp, testContext } from './miniApp';
 
-/** RG-40 a RG-45: la interfaz de «Repositorios», con su API simulada. No ejecuta git. Datos inventados (S-31). */
+/** RG-40 a RG-46: la interfaz de «Repositorios», con su API simulada. No ejecuta git. Datos inventados (S-31). */
 
 const BASE = '/api/apps/repos';
 
@@ -102,20 +102,28 @@ function route(call: Call): { status?: number; body?: unknown } | undefined {
 /** Como en AppFrame: el cliente es el mismo aunque cambie si la mini app se ve. */
 const api = createAppApi('repos');
 
-function Harness({ active = true }: { active?: boolean }) {
+/** `to` lleva la mini app ya montada a otra subruta, como un enlace (C-17). */
+function Harness({ active = true, start = '', to }: { active?: boolean; start?: string; to?: string }) {
+  const [path, setPath] = useState(start);
+  useEffect(() => {
+    if (to !== undefined) setPath(to);
+  }, [to]);
   const value = useMemo(
     () =>
       testContext({
         id: 'repos',
         api,
         active,
+        path,
+        navigate: (next) => setPath(next),
         notify: (text, kind) => notices.push({ text, kind }),
         showConsole: (id) => shownConsoles.push(id),
       }),
-    [active],
+    [active, path],
   );
   return (
     <InApp value={value}>
+      <div data-testid="path">{path}</div>
       <ReposApp />
     </InApp>
   );
@@ -444,5 +452,34 @@ describe('RG-45 formulario', () => {
     expect(server.callsTo('DELETE', `${BASE}/repos/1`)).toHaveLength(1);
     expect(tableRows()).toHaveLength(1);
     expect(notices.at(-1)?.text).toBe('Repositorio eliminado de la lista.');
+  });
+});
+
+describe('RG-46 entrada en un repositorio', () => {
+  const marked = () => tableRows().filter((tr) => tr.getAttribute('aria-current') === 'true');
+  const currentPath = () => screen.getByTestId('path').textContent;
+
+  it('RG-46: abrir en /repo/<nombre> marca ese repositorio, le da el foco y vuelve a la subruta vacía', async () => {
+    render(<Harness start={`/repo/${encodeURIComponent(' API-Otra ')}`} />);
+    await waitFor(() => expect(marked()).toEqual([rowOf('api-otra')]));
+    expect(document.activeElement).toBe(rowOf('api-otra'));
+    expect(currentPath()).toBe('');
+    expect(notices).toEqual([]);
+    expect(jobs()).toEqual([]);
+  });
+
+  it('RG-46: con la mini app montada cambia la marca; uno que no existe se avisa y la quita', async () => {
+    const view = await openLoaded();
+    expect(marked()).toEqual([]);
+    view.rerender(<Harness to="/repo/api-demo" />);
+    await waitFor(() => expect(marked()).toEqual([rowOf('api-demo')]));
+    expect(document.activeElement).toBe(rowOf('api-demo'));
+
+    view.rerender(<Harness to="/repo/Facturaci%C3%B3n%2Fweb" />);
+    await waitFor(() => expect(notices.map((n) => n.text)).toEqual(['Repositorios no tiene ningún repositorio «Facturación/web»']));
+    expect(notices[0].kind).toBe('error');
+    expect(marked()).toEqual([]);
+    expect(currentPath()).toBe('');
+    expect(jobs()).toEqual([]);
   });
 });

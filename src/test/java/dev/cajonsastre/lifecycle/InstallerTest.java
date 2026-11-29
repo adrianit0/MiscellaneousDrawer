@@ -28,8 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Instalación en Ubuntu: C-11 a C-15 (ADR-0009). Los scripts se ejecutan de verdad solo en Linux, con un HOME
- * temporal, un JAR mínimo y un jpackage falso; en los demás sistemas se comprueban el lanzador y los scripts.
+ * Instalación en Ubuntu: C-11 a C-15 y C-19 (ADR-0009, ADR-0036). Los scripts se ejecutan de verdad solo en Linux,
+ * con un HOME temporal, un JAR mínimo y un jpackage falso; en los demás sistemas se comprueban el lanzador y los
+ * scripts.
  */
 class InstallerTest {
 
@@ -44,6 +45,8 @@ class InstallerTest {
     Path home;
     Path jdk;
     Path jar;
+    /** C-19: xdg-mime y update-desktop-database falsos, que anotan cómo se los llama en $HOME/tools.log. */
+    Path tools;
 
     /** Lo que ejecuta el comando instalado sin jpackage: anota sus argumentos y opciones de la JVM. */
     public static final class RecordingMain {
@@ -59,15 +62,18 @@ class InstallerTest {
     void setUp() throws IOException {
         home = Files.createDirectories(dir.resolve("home"));
         jdk = Files.createDirectories(dir.resolve("jdk/bin"));
+        tools = Files.createDirectories(dir.resolve("tools"));
         jar = dir.resolve("cajonsastre.jar");
         writeJar(jar);
     }
 
     @Test
-    void c11_the_launcher_is_named_and_grouped_with_the_window() throws IOException {
+    void c11_c19_the_launcher_is_named_grouped_with_the_window_and_opens_the_links() throws IOException {
         List<String> lines = Files.readAllLines(LAUNCHER, StandardCharsets.UTF_8);
-        assertThat(lines).contains("[Desktop Entry]", "Type=Application", "Name=Cajón de sastre", "Exec=@BIN@",
-                "Icon=@ICON@", "Terminal=false", "StartupWMClass=" + Desktop.WINDOW_CLASS);
+        assertThat(lines).contains("[Desktop Entry]", "Type=Application", "Name=Cajón de sastre", "Exec=@BIN@ %u",
+                "Icon=@ICON@", "Terminal=false", "StartupWMClass=" + Desktop.WINDOW_CLASS,
+                // C-19: el escritorio le pasa los enlaces cajonsastre:// como argumento (C-07).
+                "MimeType=x-scheme-handler/cajonsastre;");
         assertThat(ICON).isRegularFile();
     }
 
@@ -133,8 +139,12 @@ class InstallerTest {
         Path icon = home.resolve(".local/share/icons/hicolor/scalable/apps/cajonsastre.svg");
         assertThat(icon).hasSameBinaryContentAs(ICON);
         List<String> launcher = Files.readAllLines(home.resolve(".local/share/applications/cajonsastre.desktop"));
-        assertThat(launcher).contains("Exec=" + command, "Icon=" + icon, "StartupWMClass=cajonsastre",
-                "Name=Cajón de sastre");
+        assertThat(launcher).contains("Exec=" + command + " %u", "Icon=" + icon, "StartupWMClass=cajonsastre",
+                "Name=Cajón de sastre", "MimeType=x-scheme-handler/cajonsastre;");
+        // C-19: los enlaces cajonsastre:// se asocian al lanzador y se actualiza la caché de lanzadores.
+        assertThat(Files.readAllLines(home.resolve("tools.log"))).containsExactly(
+                "xdg-mime default cajonsastre.desktop x-scheme-handler/cajonsastre",
+                "update-desktop-database " + home.resolve(".local/share/applications"));
         assertThat(String.join("\n", launcher)).doesNotContain("@");
     }
 
@@ -171,7 +181,7 @@ class InstallerTest {
     }
 
     @Test
-    void c15_uninstall_removes_the_application_and_keeps_the_data() throws Exception {
+    void c15_c19_uninstall_removes_the_application_and_its_links_and_keeps_the_data() throws Exception {
         linuxOnly();
         fakeJdk(false);
         assertThat(run(INSTALL, jar.toString()).code()).isZero();
@@ -179,6 +189,12 @@ class InstallerTest {
         Path appData = write(home.resolve(".local/share/cajonsastre/apps/tasks/data.db"));
         Path config = write(home.resolve(".config/cajonsastre/config.json"));
         Path chrome = write(home.resolve(".local/state/cajonsastre/chrome/Local State"));
+        // C-19: las asociaciones de otras aplicaciones se conservan.
+        Path mimeApps = Files.writeString(home.resolve(".config/mimeapps.list"), String.join("\n", "[Default Applications]",
+                "x-scheme-handler/cajonsastre=cajonsastre.desktop", "text/html=google-chrome.desktop", ""));
+        Path oldMimeApps = Files.writeString(home.resolve(".local/share/applications/mimeapps.list"),
+                String.join("\n", "[Default Applications]", "x-scheme-handler/cajonsastre=cajonsastre.desktop", ""));
+        Files.delete(home.resolve("tools.log"));
 
         Result r = run(UNINSTALL);
         assertThat(r.code()).as(r.output()).isZero();
@@ -189,14 +205,23 @@ class InstallerTest {
         assertThat(home.resolve(".local/share/applications/cajonsastre.desktop")).doesNotExist();
         assertThat(home.resolve(".local/share/icons/hicolor/scalable/apps/cajonsastre.svg")).doesNotExist();
         assertThat(List.of(db, appData, config, chrome)).allSatisfy(p -> assertThat(p).exists());
+        assertThat(Files.readAllLines(mimeApps)).containsExactly("[Default Applications]", "text/html=google-chrome.desktop");
+        assertThat(Files.readAllLines(oldMimeApps)).containsExactly("[Default Applications]");
+        assertThat(Files.readAllLines(home.resolve("tools.log")))
+                .containsExactly("update-desktop-database " + home.resolve(".local/share/applications"));
     }
 
     private static void linuxOnly() {
         assumeTrue(LINUX, "Solo en Linux (ADR-0004, ADR-0009)");
     }
 
-    /** JAVA_HOME con un java que delega en el de las pruebas y un jpackage falso que funciona o falla. */
+    /**
+     * JAVA_HOME con un java que delega en el de las pruebas y un jpackage falso que funciona o falla, y las
+     * herramientas de escritorio falsas de C-19.
+     */
     private void fakeJdk(boolean jpackageWorks) throws IOException {
+        script(tools.resolve("xdg-mime"), "echo \"xdg-mime $*\" >> \"$HOME/tools.log\"");
+        script(tools.resolve("update-desktop-database"), "echo \"update-desktop-database $*\" >> \"$HOME/tools.log\"");
         Path realJava = Path.of(System.getProperty("java.home"), "bin", "java");
         script(jdk.resolve("java"), "exec '" + realJava + "' \"$@\"");
         String image = "printf '#!/bin/sh\\n# fake image\\necho \"$*\" >> \"$HOME/image.log\"\\n' > \"$dest/$name/bin/$name\"";
@@ -251,6 +276,7 @@ class InstallerTest {
         Map<String, String> env = pb.environment();
         env.put("HOME", home.toString());
         env.put("JAVA_HOME", jdk.getParent().toString());
+        env.put("PATH", tools + ":" + env.get("PATH"));
         env.remove("XDG_DATA_HOME");
         env.remove("XDG_CONFIG_HOME");
         env.remove("XDG_STATE_HOME");

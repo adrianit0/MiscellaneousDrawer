@@ -112,11 +112,12 @@ No se usa un enrutador de terceros: las rutas de N-01 son pocas y un módulo pro
 
 Ver [requisitos/ciclo-de-vida.md](../requisitos/ciclo-de-vida.md). En resumen:
 
-1. Se comprueba si ya hay una instancia en el puerto (C-01); si la hay, solo se abre la ventana.
+1. Se comprueba si ya hay una instancia en el puerto (C-01); si la hay, solo se abre la ventana o se le pasa el enlace (C-18).
 2. Si no: base del shell, arranque aislado de las mini apps, servidor e `instance.json` (C-02).
 3. Ventana de Chrome en modo aplicación con perfil y clase propios (C-03).
 4. Presencia por `/api/events`; despedida y apagado a los 15 s (C-04, C-05).
 5. Los enlaces externos salen de la ventana al Chrome habitual del usuario por `POST /api/open-link` (C-16).
+6. Un enlace `cajonsastre://` entra desde fuera: arranca la aplicación en su ruta o, si ya está en marcha, se la pasa por `POST /api/open` a la ventana abierta, que navega a ella con el evento `open` (C-17, C-18, N-18).
 
 ### Memoria y sesiones largas
 

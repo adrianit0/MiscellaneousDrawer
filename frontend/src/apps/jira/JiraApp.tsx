@@ -10,7 +10,7 @@ import { FiltersSection } from './FiltersSection';
 import { useIssueCache } from './issueCache';
 import { useTypeIcons } from './typeIcons';
 import styles from './jira.module.css';
-import { errorMessage, ticketKey, ticketOfPath, type Board, type ConfigView } from './types';
+import { boardOfPath, errorMessage, ticketKey, ticketOfPath, type Board, type ConfigView } from './types';
 
 /** JR-30 */
 const SECTIONS = [
@@ -20,7 +20,10 @@ const SECTIONS = [
   { path: '/connection', label: 'Conexión' },
 ];
 
-/** La sección de una subruta: «/boards/3» es «Configurar tableros» y «/filters/2», «Filtros»; «/ticket/PA-7», «Tableros». */
+/**
+ * La sección de una subruta: «/boards/3» es «Configurar tableros» y «/filters/2», «Filtros»; «/ticket/PA-7» y
+ * «/board/3», «Tableros».
+ */
 function sectionOf(path: string) {
   if (path === '/boards' || path.startsWith('/boards/')) return SECTIONS[1];
   if (path === '/filters' || path.startsWith('/filters/')) return SECTIONS[2];
@@ -172,6 +175,7 @@ export function JiraApp() {
             gestask={gestask}
             detail={detail}
             openKey={ticketOfPath(path)}
+            entryBoard={boardOfPath(path)}
             icons={icons}
           />
         )}

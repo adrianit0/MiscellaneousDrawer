@@ -4,6 +4,7 @@
 #   ~/.local/bin/cajonsastre                                     comando
 #   ~/.local/share/applications/cajonsastre.desktop              lanzador
 #   ~/.local/share/icons/hicolor/scalable/apps/cajonsastre.svg   icono
+# y hace que los enlaces cajonsastre:// abran la aplicación (C-19, ADR-0036).
 #
 # Uso:
 #   scripts/install.sh                   compila el proyecto (JDK 21 y Node.js 24) y lo instala
@@ -143,10 +144,22 @@ install -m 644 "$ICON_SOURCE" "$ICONS/cajonsastre.svg"
 sed -e "s|@BIN@|$OPT/bin/cajonsastre|" -e "s|@ICON@|$ICONS/cajonsastre.svg|" "$LAUNCHER_SOURCE" > "$APPS/cajonsastre.desktop"
 chmod 644 "$APPS/cajonsastre.desktop"
 
+# C-19: los enlaces cajonsastre:// se abren con el lanzador. Sin estas herramientas, o si fallan, se sigue.
+if command -v xdg-mime >/dev/null; then
+  xdg-mime default cajonsastre.desktop x-scheme-handler/cajonsastre >/dev/null 2>&1 || true
+fi
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database "$APPS" >/dev/null 2>&1 || true
+fi
+
 echo "Cajón de sastre instalado en $OPT"
 echo "Ábrelo desde «Mostrar aplicaciones» o con el comando cajonsastre."
+echo "Los enlaces cajonsastre://<mini app>/<subruta> también lo abren, por ejemplo cajonsastre://jira/ticket/ABC-1."
 if ! command -v google-chrome >/dev/null; then
   echo "Aviso: no se encontró Google Chrome, así que la ventana se abrirá en el navegador por defecto."
+fi
+if ! command -v wmctrl >/dev/null; then
+  echo "Aviso: no se encontró wmctrl, así que un enlace cambiará la ventana abierta pero quizá no la traiga al frente (sudo apt install wmctrl)."
 fi
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;

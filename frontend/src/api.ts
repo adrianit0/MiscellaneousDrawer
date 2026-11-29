@@ -199,6 +199,11 @@ export const api = {
     return request('POST', '/api/presence/bye', undefined, { keepalive: true }).catch(() => null);
   },
 
+  /** C-18, N-18: confirma que esta ventana recibió el evento open de un enlace cajonsastre://. */
+  openAck(id: number): Promise<unknown> {
+    return request('POST', '/api/open/ack', { id }).catch(() => null);
+  },
+
   /** C-16: abre un enlace externo en el Chrome habitual del usuario, fuera de la ventana. */
   openLink(url: string): Promise<unknown> {
     return request('POST', '/api/open-link', { url });

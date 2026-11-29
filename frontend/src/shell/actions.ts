@@ -1,7 +1,8 @@
 import type { NavigateOptions } from '../platform/types';
 import { useCatalog } from './catalogStore';
 import { railItems, useNav } from './navStore';
-import { appRoute, HOME, normalizeAppPath, useRouter } from './router';
+import { appRoute, HOME, normalizeAppPath, parseRoute, useRouter } from './router';
+import { useUi } from './uiStore';
 
 /** La mini app activa: la de la ruta, si está en el catálogo. */
 export function activeAppId(): string | null {
@@ -19,6 +20,18 @@ export function openApp(id: string) {
 /** P-33: abre una mini app en una subruta concreta, desde la interfaz de otra. Un id desconocido sigue N-01. */
 export function openAppAt(id: string, path: string) {
   useRouter.getState().navigate(appRoute(id, path));
+}
+
+/**
+ * N-18: la ruta de un enlace cajonsastre:// (C-17), como openAppAt: con entrada en el historial, montando la mini app
+ * o pasando a ella con su estado. Una ruta mal formada lleva a Inicio y una mini app desconocida sigue N-01.
+ */
+export function openFromLink(hash: string) {
+  const ui = useUi.getState();
+  ui.setPaletteOpen(false);
+  ui.setSettingsOpen(false);
+  useRouter.getState().navigate(parseRoute(hash) ?? HOME);
+  window.focus();
 }
 
 export function goHome() {

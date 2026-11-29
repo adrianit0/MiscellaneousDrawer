@@ -261,3 +261,17 @@
 .dialogBody .actions {
   justify-content: flex-end;
 }
+
+/* RG-46: el repositorio pedido por un enlace. */
+.table tr[aria-current='true'] td {
+  background: var(--surface);
+}
+
+.table tr[aria-current='true'] td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.table tr:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

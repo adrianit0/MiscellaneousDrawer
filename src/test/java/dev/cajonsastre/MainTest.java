@@ -1,6 +1,7 @@
 package dev.cajonsastre;
 
 import dev.cajonsastre.http.HttpServer;
+import dev.cajonsastre.lifecycle.InstanceFile;
 import io.javalin.Javalin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,7 +15,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Arranque y convivencia con LiteDD: C-01, C-08, C-09, S-12, D-04. */
+/** Arranque y convivencia con LiteDD: C-01, C-08, C-09, C-18, S-12, D-04. */
 class MainTest {
 
     @Test
@@ -98,6 +99,32 @@ class MainTest {
             // sqlite_sequence es de SQLite: la crea el AUTOINCREMENT de notification.
             assertThat(tables).filteredOn(t -> !t.startsWith("sqlite_"))
                     .containsExactlyInAnyOrder("setting", "app_state", "notification", "app_message");
+        }
+    }
+
+    @Test
+    void c18_the_new_process_hands_the_link_to_the_running_instance(@TempDir Path dir) throws Exception {
+        List<String> bodies = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean window = new java.util.concurrent.atomic.AtomicBoolean();
+        try (TestApi api = TestApi.start(List.of(routes -> routes.post("/api/open", ctx -> {
+            bodies.add(ctx.body());
+            ctx.json(Map.of("delivered", window.get()));
+        })))) {
+            InstanceFile instance = new InstanceFile(dir.resolve("instance.json"));
+            assertThat(Main.deliver(instance, api.port(), "#/apps/jira")).as("sin instance.json").isFalse();
+            assertThat(bodies).isEmpty();
+
+            instance.write(api.port(), TestApi.TOKEN);
+            assertThat(Main.deliver(instance, api.port(), "#/apps/jira")).as("sin ventanas").isFalse();
+            window.set(true);
+            assertThat(Main.deliver(instance, api.port(), "#/apps/jira/ticket/PA-7")).isTrue();
+            assertThat(bodies).containsExactly("{\"route\":\"#/apps/jira\"}", "{\"route\":\"#/apps/jira/ticket/PA-7\"}");
+
+            instance.write(api.port(), "otro-token-0123456789abcdefghijklmnopqrstu");
+            assertThat(Main.deliver(instance, api.port(), "#/apps/jira")).as("token de otra instancia").isFalse();
+            instance.write(api.port() + 1, TestApi.TOKEN);
+            assertThat(Main.deliver(instance, api.port(), "#/apps/jira")).as("otro puerto").isFalse();
+            assertThat(bodies).hasSize(2);
         }
     }
 }

@@ -5,9 +5,11 @@ import { RepoForm } from './RepoForm';
 import styles from './repos.module.css';
 import {
   errorMessage,
+  findRepo,
   isMulti,
   jobSummary,
   pendingLabel,
+  repoOfPath,
   resultLabel,
   stateLabel,
   type Action,
@@ -20,9 +22,9 @@ import {
 /** RG-44: cada cuánto se consulta un trabajo en marcha. */
 export const POLL_MS = 1000;
 
-/** «Repositorios» (RG-40 a RG-45): el estado de cada repositorio de la lista y las acciones de git sobre ellos. */
+/** «Repositorios» (RG-40 a RG-46): el estado de cada repositorio de la lista y las acciones de git sobre ellos. */
 export function ReposApp() {
-  const { api, active, notify, showConsole } = useMiniApp();
+  const { api, active, notify, showConsole, path, navigate } = useMiniApp();
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [statuses, setStatuses] = useState<Statuses | null>(null);
   const [job, setJob] = useState<Job | null>(null);
@@ -40,6 +42,29 @@ export function ReposApp() {
   const statusRequest = useRef(0);
 
   const refresh = useCallback(() => setStatusEpoch((e) => e + 1), []);
+  /** RG-46: el repositorio pedido por la última entrada, hasta que llega otra o se cierra la mini app. */
+  const [highlighted, setHighlighted] = useState<number | null>(null);
+  const highlightedRow = useRef<HTMLTableRowElement | null>(null);
+  /** Cuenta las entradas, para llevar el foco también si piden el mismo repositorio otra vez. */
+  const [entries, setEntries] = useState(0);
+
+  // RG-46: con la lista ya cargada, marca el repositorio pedido y la subruta vuelve a la vacía. No inicia nada.
+  const entry = repoOfPath(path);
+  useEffect(() => {
+    if (entry === null || repos === null) return;
+    const found = findRepo(repos, entry);
+    setHighlighted(found?.id ?? null);
+    setEntries((n) => n + 1);
+    if (!found) notify(`Repositorios no tiene ningún repositorio «${entry}»`, 'error');
+    navigate('', { replace: true });
+    // Solo al llegar la entrada o la lista: notify y navigate se leen entonces.
+  }, [entry, repos]);
+
+  useEffect(() => {
+    if (highlighted === null) return;
+    highlightedRow.current?.scrollIntoView?.({ block: 'nearest' });
+    highlightedRow.current?.focus();
+  }, [highlighted, entries]);
 
   useEffect(() => {
     api
@@ -172,7 +197,13 @@ export function ReposApp() {
     const ok = status?.state === 'ok';
     const detached = ok && status.branch === null ? `(${status.head ?? 'sin commits'})` : null;
     return (
-      <tr key={repo.id} data-state={status?.state ?? 'loading'}>
+      <tr
+        key={repo.id}
+        data-state={status?.state ?? 'loading'}
+        aria-current={repo.id === highlighted ? 'true' : undefined}
+        tabIndex={repo.id === highlighted ? -1 : undefined}
+        ref={repo.id === highlighted ? highlightedRow : undefined}
+      >
         <td>
           <strong>{repo.name}</strong>
           <div className={styles.dir}>{repo.dir}</div>

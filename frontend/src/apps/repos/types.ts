@@ -148,3 +148,20 @@ export function jobSummary(job: Job): string {
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : 'Error inesperado';
 }
+
+/** RG-46: el nombre pedido en `/repo/<nombre>`, ya decodificado, o null si la subruta no es esa. */
+export function repoOfPath(path: string): string | null {
+  const m = /^\/repo\/([^/]+)$/.exec(path);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
+}
+
+/** RG-46: el primero con ese nombre, sin distinguir mayúsculas ni los espacios de los extremos. */
+export function findRepo(repos: Repo[], name: string): Repo | undefined {
+  const wanted = name.trim().toLocaleLowerCase('es');
+  return repos.find((r) => r.name.trim().toLocaleLowerCase('es') === wanted);
+}

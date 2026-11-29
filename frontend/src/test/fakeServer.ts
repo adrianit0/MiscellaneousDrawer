@@ -117,6 +117,7 @@ export function installFakeServer(init: Partial<Omit<FakeServer, 'calls' | 'call
       return json(200, { console: found, from, next: all.length, lines: all.slice(from) });
     }
     if (url === '/api/presence/bye') return json(200, { ok: true });
+    if (url === '/api/open/ack') return json(200, { ok: true });
     if (url === '/api/open-link') {
       if (server.links.error) return json(500, { code: 'open_failed', message: server.links.error, details: null });
       server.links.opened.push((body as { url: string }).url);

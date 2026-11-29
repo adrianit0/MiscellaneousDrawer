@@ -12,6 +12,7 @@ Instrucciones operativas para trabajar en CajonSastre. La fuente de verdad es `s
 | Pruebas de interfaz | `cd frontend && npm test` |
 | Arrancar en desarrollo | `scripts/dev.sh` (Git Bash en Windows) → interfaz en http://127.0.0.1:5174/ |
 | Arrancar con la interfaz empaquetada | `./mvnw verify` y después `./mvnw -Dskip.frontend exec:java -Dexec.mainClass=dev.cajonsastre.Main -Dexec.args=--no-window` → http://127.0.0.1:47800/ |
+| Abrir un enlace en la instancia en marcha | `./mvnw -Dskip.frontend exec:java -Dexec.mainClass=dev.cajonsastre.Main -Dexec.args=cajonsastre://jira/ticket/PA-7` |
 | Apagar la instancia en marcha | `./mvnw -Dskip.frontend exec:java -Dexec.mainClass=dev.cajonsastre.Main -Dexec.args=--stop` |
 | Datos aislados para pruebas manuales | `XDG_DATA_HOME`, `XDG_CONFIG_HOME` y `XDG_STATE_HOME` apuntando a una carpeta temporal |
 | JAR único | `./mvnw -Pdist package` → `target/dist/cajonsastre.jar` |
@@ -48,7 +49,7 @@ Plataforma: se desarrolla en Windows 10 y se ejecuta en Ubuntu 22.04 (ADR-0004).
 - `src/main/java/dev/cajonsastre/`: backend (Javalin).
   - `platform/`: contrato público para las mini apps (`MiniApp`, `AppManifest`, `AppContext`, `AppRoutes`, `Store`, `ApiError`, `Notifications`, `Consoles`, `Messages`).
   - `catalog/`: `AppCatalog` (donde se declaran las mini apps), `AppRegistry` (arranque aislado y rutas), `/api/catalog`, `/api/app-state`.
-  - `http/`, `lifecycle/`, `settings/`: servidor, ciclo de vida y ajustes del shell.
+  - `http/`, `lifecycle/`, `settings/`: servidor, ciclo de vida y ajustes del shell. En `lifecycle/` están también los enlaces `cajonsastre://<mini app>/<subruta>` (C-17 a C-19, ADR-0036): `DeepLink` los valida y los pasa a ruta `#/apps/…`; el proceso nuevo los entrega a la instancia en marcha con `POST /api/open`, que envía el evento `open` a la ventana más reciente, espera su confirmación (`/api/open/ack`) y la trae al frente con `wmctrl`. En la interfaz, `openFromLink` (`shell/actions.ts`) navega como `openApp`. Un enlace solo navega: una subruta de entrada nunca ejecuta nada por sí sola.
   - `notifications/`: notificaciones de las mini apps (P-21 a P-24, ADR-0013): se guardan en la base del shell, llegan a la campana por `/api/events` y lanzan `notify-send` y `paplay`. Una mini app las emite con `context.notifications().send(…)`.
   - `consoles/`: consolas de las mini apps (P-25 a P-28, ADR-0014): la salida de sus ejecuciones, solo en memoria; la lista llega al panel inferior por `/api/events` y las líneas se piden a `/api/consoles/{id}`. Una mini app escribe con `context.consoles().open(…)`, `line(…)` y `finish(…)`.
   - `messages/`: mensajes entre mini apps (P-29 a P-32, ADR-0025), lo único que pasa de una a otra junto con `openApp(id, subruta)` de la interfaz (P-33, ADR-0030): se guardan en la base del shell hasta que la destinataria los confirma, sin rutas de API ni eventos. Una mini app envía con `context.messages().send(…)` y lee con `pending()` y `ack(…)`; la entrega es al menos una vez, y cada mensaje ocupa hasta 64 KB (ADR-0030).

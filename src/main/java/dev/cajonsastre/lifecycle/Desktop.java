@@ -67,6 +67,20 @@ public final class Desktop {
     }
 
     /**
+     * C-18: trae al frente la ventana de la aplicación con {@code wmctrl}, buscándola por su clase (C-03). Sin esperar y
+     * sin hacer nada si no está o falla. En otros sistemas, solo para desarrollo, no hace nada (ADR-0004).
+     */
+    public static void raiseWindow() {
+        if (LINUX) {
+            launch(raiseCommand());
+        }
+    }
+
+    static List<String> raiseCommand() {
+        return List.of("wmctrl", "-x", "-a", WINDOW_CLASS);
+    }
+
+    /**
      * Sin {@code --app} ni {@code --user-data-dir}: Chrome usa el perfil por defecto del usuario y, si ya está abierto,
      * abre una pestaña en él en lugar de en la ventana de la aplicación (C-03).
      */

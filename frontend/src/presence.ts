@@ -1,4 +1,5 @@
 import { api, onNetworkFailure, sessionToken, TOKEN_HEADER, type ShellConsole, type ShellNotification } from './api';
+import { openFromLink } from './shell/actions';
 import { useCatalog } from './shell/catalogStore';
 import { useConsoles } from './shell/consoleStore';
 import { useNotifications } from './shell/notificationStore';
@@ -36,7 +37,7 @@ export function takeEvents(chunk: string): { events: ServerEvent[]; rest: string
   return { events, rest };
 }
 
-/** P-23, P-28: un evento que no se entiende se ignora. */
+/** P-23, P-28, N-18: un evento que no se entiende se ignora. */
 function dispatch({ event, data }: ServerEvent) {
   try {
     if (event === 'notification') {
@@ -44,6 +45,11 @@ function dispatch({ event, data }: ServerEvent) {
     } else if (event === 'consoles') {
       const body = JSON.parse(data) as { consoles?: ShellConsole[] };
       if (Array.isArray(body.consoles)) useConsoles.getState().set(body.consoles);
+    } else if (event === 'open') {
+      // N-18: se confirma en el acto, para que el servidor no la dé por cerrada (C-18).
+      const body = JSON.parse(data) as { id?: unknown; route?: unknown };
+      if (typeof body.id === 'number') void api.openAck(body.id);
+      if (typeof body.route === 'string') openFromLink(body.route);
     }
   } catch {
     // Datos que no son JSON.
