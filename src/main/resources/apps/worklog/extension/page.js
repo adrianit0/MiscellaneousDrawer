@@ -1,6 +1,6 @@
 /*
  * RT-33: registra el trabajo en la página de un ticket de Jira Cloud pulsando «⋯» → «Log work», rellenando el diálogo y
- * pulsando «Save» una sola vez. El service worker la ejecuta en la pestaña con chrome.scripting, que la serializa:
+ * pulsando «Save», con pausas para que Jira valide y otra pulsación si el diálogo sigue abierto con un error (ADR-0039). El service worker la ejecuta en la pestaña con chrome.scripting, que la serializa:
  * todo lo que usa tiene que estar dentro de la función.
  *
  * Devuelve {ok: true} si el diálogo se cierra sin error, o {ok: false, message} con el error de Jira o el elemento que
@@ -62,6 +62,12 @@ async function logWork(entry, overrides) {
     // Tiempo máximo de espera de cada elemento y del cierre del diálogo.
     waitMs: 20000,
     stepMs: 100,
+    // ADR-0039: pausas para que Jira valide antes de guardar, y reintentos de «Save» con el diálogo abierto.
+    fieldPauseMs: 300,
+    beforeSaveMs: 1000,
+    errorSettleMs: 1000,
+    retryMs: 1500,
+    saveAttempts: 3,
   };
   const table = Object.assign({}, TABLE, overrides || {});
 
@@ -162,34 +168,65 @@ async function logWork(entry, overrides) {
     return text ? text.slice(0, 300) : null;
   }
 
+  /** ADR-0039: sale del campo, como al pulsar Tab, y deja a Jira un momento para validarlo. */
+  async function leave(el) {
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('blur'));
+    if (typeof el.blur === 'function') el.blur();
+    await sleep(table.fieldPauseMs);
+  }
+
+  /**
+   * ADR-0039: tras pulsar «Save», el diálogo se cierra (guardado) o, pasado errorSettleMs, sigue abierto con un error.
+   * Un error que se ve antes de ese momento puede ser el de antes de pulsar, así que se espera a que se asiente.
+   */
+  async function afterSave(dialog) {
+    const clicked = Date.now();
+    const until = clicked + table.waitMs;
+    for (;;) {
+      await sleep(table.stepMs);
+      if (!visible(dialog)) return { closed: true };
+      const error = errorText(dialog);
+      if (error && Date.now() - clicked >= table.errorSettleMs) return { closed: false, error };
+      if (Date.now() >= until) return { closed: false, error: null };
+    }
+  }
+
   try {
     const doc = document;
     (await wait(doc, table.more)).click();
     (await wait(doc, table.logWork)).click();
     const dialog = await wait(doc, table.dialog);
 
-    setValue(await wait(dialog, table.timeSpent), entry.timeSpent);
+    const time = await wait(dialog, table.timeSpent);
+    setValue(time, entry.timeSpent);
+    await leave(time);
     const date = await wait(dialog, table.date);
     setValue(date, formatDate(entry.date));
     date.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    date.dispatchEvent(new Event('blur', { bubbles: true }));
-    if (entry.comment) setValue(await wait(dialog, table.comment), entry.comment);
+    await leave(date);
+    if (entry.comment) {
+      const comment = await wait(dialog, table.comment);
+      setValue(comment, entry.comment);
+      await leave(comment);
+    }
     const adjust = await wait(dialog, table.adjust);
     if (!adjust.checked && adjust.getAttribute('aria-checked') !== 'true') adjust.click();
 
-    const before = errorText(dialog);
-    if (before) return { ok: false, message: before };
-    // Una sola vez: si algo falla después, no se vuelve a pulsar (RT-14).
-    (await wait(dialog, table.save)).click();
-
-    const until = Date.now() + table.waitMs;
-    for (;;) {
-      await sleep(table.stepMs);
+    // ADR-0039: Jira valida los campos un momento después de escribirlos; guardar antes falla.
+    await sleep(table.beforeSaveMs);
+    let lastError = null;
+    for (let attempt = 1; attempt <= table.saveAttempts; attempt++) {
       if (!visible(dialog)) return { ok: true };
-      const error = errorText(dialog);
-      if (error) return { ok: false, message: error };
-      if (Date.now() >= until) return { ok: false, message: 'Jira no cerró el diálogo después de guardar' };
+      (await wait(dialog, table.save)).click();
+      const outcome = await afterSave(dialog);
+      if (outcome.closed) return { ok: true };
+      if (!outcome.error) return { ok: false, message: 'Jira no cerró el diálogo después de guardar' };
+      // Con el diálogo abierto y un error, Jira no ha guardado: volver a pulsar no duplica nada.
+      lastError = outcome.error;
+      if (attempt < table.saveAttempts) await sleep(table.retryMs);
     }
+    return { ok: false, message: lastError };
   } catch (e) {
     const message = e instanceof Missing ? e.message : 'Error en la página de Jira: ' + (e && e.message ? e.message : e);
     return { ok: false, message: message.slice(0, 300) };

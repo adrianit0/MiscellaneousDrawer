@@ -10,19 +10,25 @@ type Result = { ok: boolean; message?: string };
 type LogWork = (entry: unknown, overrides?: Record<string, unknown>) => Promise<Result>;
 
 const logWork = new Function(`${pageJs}\nreturn logWork;`)() as LogWork;
-const FAST = { waitMs: 300, stepMs: 5 };
+const FAST = { waitMs: 300, stepMs: 5, fieldPauseMs: 5, beforeSaveMs: 40, errorSettleMs: 20, retryMs: 20, saveAttempts: 3 };
 const ENTRY = { id: 3, ticket: 'PA-7', timeSpent: '1h 30m', date: '2026-11-28', comment: 'Revisión', url: 'https://empresa-inventada.atlassian.net/browse/PA-7' };
 
 interface Page {
   saved: { time: string; date: string; comment: string; adjust: boolean }[];
+  /** Cuándo se escribió por última vez en un campo y cuándo se pulsó cada «Save». */
+  lastInput: number;
+  clicks: number[];
 }
 
+const VALIDATION = 'Unable to save worklog. Correct the validation errors before saving.';
+
 /**
- * Una página de ticket con «⋯», el menú y el diálogo. Guardar con un tiempo sin «h» ni «m» muestra el error de Jira;
- * con uno bueno, cierra el diálogo. Sin menuItem, el menú no tiene «Log work».
+ * Una página de ticket con «⋯», el menú y el diálogo. Las primeras failSaves pulsaciones de «Save» dejan el diálogo
+ * abierto con el error de validación de Jira; las siguientes lo cierran. Con staleError, el diálogo nace con un error
+ * que se quita al pulsar. Sin menuItem, el menú no tiene «Log work».
  */
-function jiraPage({ menuItem = true, saveError = false } = {}): Page {
-  const page: Page = { saved: [] };
+function jiraPage({ menuItem = true, failSaves = 0, staleError = false } = {}): Page {
+  const page: Page = { saved: [], lastInput: 0, clicks: [] };
   document.body.innerHTML = `<header><button aria-label="More actions" id="more">⋯</button></header>`;
   document.getElementById('more')!.addEventListener('click', () => {
     const menu = document.createElement('div');
@@ -31,13 +37,13 @@ function jiraPage({ menuItem = true, saveError = false } = {}): Page {
     document.body.appendChild(menu);
     menu.querySelector('[role="menuitem"]')!.addEventListener('click', () => {
       menu.remove();
-      setTimeout(() => openDialog(page, saveError), 20);
+      setTimeout(() => openDialog(page, failSaves, staleError), 20);
     });
   });
   return page;
 }
 
-function openDialog(page: Page, saveError: boolean) {
+function openDialog(page: Page, failSaves: number, staleError: boolean) {
   const dialog = document.createElement('section');
   dialog.setAttribute('role', 'dialog');
   dialog.innerHTML = `
@@ -50,14 +56,17 @@ function openDialog(page: Page, saveError: boolean) {
     <div id="ts-error"></div>
     <button type="button">Cancel</button><button type="button">Save</button>`;
   document.body.appendChild(dialog);
+  const error = dialog.querySelector('#ts-error')!;
+  if (staleError) error.textContent = 'Time spent is required';
+  dialog.addEventListener('input', () => (page.lastInput = Date.now()));
   const save = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Save')!;
   save.addEventListener('click', () => {
     const value = (id: string) => (dialog.querySelector(`#${id}`) as HTMLInputElement).value;
+    page.clicks.push(Date.now());
     page.saved.push({ time: value('ts'), date: value('dt'), comment: value('cm'), adjust: (dialog.querySelector('#adj') as HTMLInputElement).checked });
-    if (saveError) {
-      setTimeout(() => {
-        dialog.querySelector('#ts-error')!.textContent = '  The time spent is   not valid. ';
-      }, 10);
+    error.textContent = '';
+    if (page.clicks.length <= failSaves) {
+      setTimeout(() => (error.textContent = `  ${VALIDATION} `), 10);
     } else {
       setTimeout(() => dialog.remove(), 10);
     }
@@ -72,6 +81,25 @@ describe('RT-33 script de la página', () => {
     expect(page.saved).toEqual([{ time: '1h 30m', date: '28/11/2026', comment: 'Revisión', adjust: true }]);
   });
 
+  it('RT-33, ADR-0039: espera a que Jira valide antes de pulsar «Save»', async () => {
+    const page = jiraPage();
+    await logWork(ENTRY, FAST);
+    expect(page.clicks[0] - page.lastInput).toBeGreaterThanOrEqual(FAST.beforeSaveMs - 5);
+  });
+
+  it('RT-33, ADR-0039: si el diálogo sigue abierto con el error de validación, espera y vuelve a pulsar «Save»', async () => {
+    const page = jiraPage({ failSaves: 1 });
+    expect(await logWork(ENTRY, FAST)).toEqual({ ok: true });
+    expect(page.clicks).toHaveLength(2);
+    expect(page.clicks[1] - page.clicks[0]).toBeGreaterThanOrEqual(FAST.errorSettleMs + FAST.retryMs - 5);
+  });
+
+  it('RT-33, ADR-0039: un error de antes de pulsar no detiene el registro', async () => {
+    const page = jiraPage({ staleError: true });
+    expect(await logWork(ENTRY, FAST)).toEqual({ ok: true });
+    expect(page.clicks).toHaveLength(1);
+  });
+
   it('RT-33: sin comentario no toca el campo, y la fecha sigue el formato de la tabla', async () => {
     const page = jiraPage();
     const result = await logWork({ ...ENTRY, comment: null }, { ...FAST, dateFormat: 'd/MMM/yy' });
@@ -79,11 +107,11 @@ describe('RT-33 script de la página', () => {
     expect(page.saved[0]).toMatchObject({ date: '28/Nov/26', comment: '' });
   });
 
-  it('RT-33: un error de Jira al guardar es el resultado, sin volver a pulsar «Save»', async () => {
-    const page = jiraPage({ saveError: true });
+  it('RT-33, ADR-0039: tras 3 pulsaciones con error, el resultado es el error de Jira', async () => {
+    const page = jiraPage({ failSaves: 99 });
     const result = await logWork(ENTRY, FAST);
-    expect(result).toEqual({ ok: false, message: 'The time spent is not valid.' });
-    expect(page.saved).toHaveLength(1);
+    expect(result).toEqual({ ok: false, message: VALIDATION });
+    expect(page.saved).toHaveLength(3);
   });
 
   it('RT-33: si un elemento no aparece, lo dice y no guarda', async () => {
@@ -100,6 +128,7 @@ describe('RT-33 script de la página', () => {
 
 interface FakeChrome {
   created: { url: string; active: boolean }[];
+  focused: { windowId: number; props: unknown }[];
   removed: number[];
   injected: unknown[][];
   tabUrl: string | undefined;
@@ -116,7 +145,7 @@ interface Exchange {
 
 /** Carga background.js con un chrome, un fetch y un importScripts simulados, y deja que haga lo que haga. */
 async function startWorker(queue: unknown[], options: Partial<FakeChrome> = {}) {
-  const fake: FakeChrome = { created: [], removed: [], injected: [], tabUrl: ENTRY.url, result: { ok: true }, listeners: {}, ...options };
+  const fake: FakeChrome = { created: [], focused: [], removed: [], injected: [], tabUrl: ENTRY.url, result: { ok: true }, listeners: {}, ...options };
   const sent: Exchange[] = [];
   const on = (name: string) => ({
     addListener: (f: (...a: unknown[]) => void) => (fake.listeners[name] = [...(fake.listeners[name] ?? []), f]),
@@ -125,11 +154,12 @@ async function startWorker(queue: unknown[], options: Partial<FakeChrome> = {}) 
   const chrome = {
     runtime: { getURL: (p: string) => `chrome-extension://koiljnngnckpcbigmbobbfcooicfhaon/${p}`, onStartup: on('startup'), onInstalled: on('installed') },
     alarms: { create: vi.fn(), onAlarm: on('alarm') },
+    windows: { update: async (windowId: number, props: unknown) => void fake.focused.push({ windowId, props }) },
     tabs: {
       create: async (props: { url: string; active: boolean }) => {
         fake.created.push(props);
         setTimeout(() => fake.listeners.updated?.forEach((f) => f(41, { status: 'complete' })), 5);
-        return { id: 41, status: 'loading' };
+        return { id: 41, windowId: 7, status: 'loading' };
       },
       get: async () => ({ id: 41, status: 'loading', url: fake.tabUrl }),
       remove: async (id: number) => void fake.removed.push(id),
@@ -165,10 +195,11 @@ describe('RT-31, RT-32 service worker', () => {
     expect(sent[0]).toMatchObject({ url: 'http://127.0.0.1:47811/api/apps/worklog/external/next', method: 'GET', headers: { 'X-CajonSastre-Key': 'clave-inventada' } });
   });
 
-  it('RT-32: abre el ticket en segundo plano, ejecuta el script, devuelve el resultado, cierra la pestaña y pregunta otra vez', async () => {
+  it('RT-32, ADR-0039: abre el ticket en primer plano con su ventana al frente, ejecuta el script, devuelve el resultado, cierra la pestaña y pregunta otra vez', async () => {
     const { fake, sent } = await startWorker([ENTRY]);
     await vi.waitFor(() => expect(sent.some((s) => s.url.endsWith('/result'))).toBe(true));
-    expect(fake.created).toEqual([{ url: ENTRY.url, active: false }]);
+    expect(fake.created).toEqual([{ url: ENTRY.url, active: true }]);
+    expect(fake.focused).toEqual([{ windowId: 7, props: { focused: true } }]);
     expect(fake.injected).toEqual([[ENTRY]]);
     const result = sent.find((s) => s.url.endsWith('/result'))!;
     expect(result).toMatchObject({

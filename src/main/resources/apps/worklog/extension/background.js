@@ -1,6 +1,6 @@
 /*
  * RT-31, RT-32: el service worker de la extensión. Pregunta a Cajón de sastre por el siguiente registro, lo registra en
- * una pestaña en segundo plano con el script de la página (page.js) y devuelve el resultado. Nunca hace dos a la vez.
+ * una pestaña en primer plano, con su ventana al frente (ADR-0039), con el script de la página (page.js) y devuelve el resultado. Nunca hace dos a la vez.
  */
 importScripts('page.js');
 
@@ -57,8 +57,10 @@ async function register(entry) {
     timer = setTimeout(() => resolve({ ok: false, message: TIMEOUT }), TOTAL_MS);
   });
   const work = (async () => {
-    const tab = await chrome.tabs.create({ url: entry.url, active: false });
+    // ADR-0039: en primer plano y con su ventana al frente, para que el usuario vea lo que se hace.
+    const tab = await chrome.tabs.create({ url: entry.url, active: true });
     tabId = tab.id;
+    if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
     if (!(await loaded(tabId))) return { ok: false, message: TIMEOUT };
     const current = await chrome.tabs.get(tabId);
     // Sin permiso para el host al que fue (el inicio de sesión), Chrome no da su URL.

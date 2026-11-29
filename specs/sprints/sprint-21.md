@@ -41,7 +41,7 @@ Documentos: [requisitos/worklog.md](../requisitos/worklog.md), [requisitos/plata
 
 ## Resultado
 
-Fecha: 2026-11-29. Hecho en el código y probado con las pruebas y con la aplicación arrancada en Windows, con la extensión simulada. Sin commit. Falta la tarea 5 (captura del diálogo real) y el registro real en Jira.
+Fecha: 2026-11-29. Hecho en el código y probado con las pruebas y con la aplicación arrancada en Windows, con la extensión simulada. Sin commit. El usuario lo probó en su Jira; la versión 1.1.0 de la extensión, que corrige lo que encontró (ADR-0039), está pendiente de su prueba.
 
 ### Hecho
 
@@ -60,8 +60,17 @@ Fecha: 2026-11-29. Hecho en el código y probado con las pruebas y con la aplica
   - `#/apps/worklog/new?ticket=PB-12` rellenó el ticket, puso el foco en «Tiempo» y dejó la ruta en `#/apps/worklog`.
   - El registro dice «Registro 1 creado: pendiente», «en marcha en la extensión» y «done», sin el ticket ni el comentario.
 
+### Cambio tras la prueba del usuario en su Jira (ADR-0039)
+
+El usuario instaló la extensión y registró en su Jira: los selectores encontraron «⋯», «Log work» y los campos, pero falló en torno al 80 % de las veces con «Unable to save worklog. Correct the validation errors before saving», porque «Save» se pulsaba antes de que Jira validara, y la pestaña en segundo plano no dejaba ver lo que pasaba.
+
+- RT-32: la pestaña se abre en primer plano y su ventana pasa al frente (`chrome.windows.update`).
+- RT-33: cada campo se deja como al pulsar Tab con 300 ms de pausa; 1 s de espera antes de «Save»; si 1 s después el diálogo sigue abierto con un error, otra pulsación tras 1,5 s, hasta 3. Un error de antes de pulsar ya no detiene el registro.
+- La extensión pasa a la versión 1.1.0: hay que descargarla otra vez, descomprimirla en la misma carpeta y pulsar «Actualizar» en `chrome://extensions`.
+- Pruebas: `worklogExtension.test.ts` pasa a 12 (la espera antes de guardar, el reintento que funciona, el que agota las 3 pulsaciones, el error previo y la ventana al frente). `./mvnw verify` en verde: 611 de backend (19 omitidas en Windows) y 536 de interfaz.
+
 ### Pendiente
 
-- **Tarea 5:** capturar el diálogo «Log work» del sitio real, con el usuario delante, para fijar la tabla de selectores y el formato de la fecha de `page.js`, y rehacer con él la copia del diálogo de las pruebas.
-- Instalar la extensión en el Chrome del usuario y hacer un registro real en un ticket que elija él.
+- Que el usuario pruebe la versión 1.1.0 en su Jira y confirme que los registros se guardan a la primera o al reintento, y que la fecha queda bien.
+- La copia del diálogo de las pruebas es inventada: si el usuario pasa el HTML real del diálogo, rehacerla con él.
 - Probar en Ubuntu el build y la descarga del zip desde la ventana de la aplicación.

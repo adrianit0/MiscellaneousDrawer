@@ -33,7 +33,7 @@ Diseño, presentado con el plan del sprint 21 y aprobado por el usuario (2026-11
 - **La extensión pregunta, el servidor no la llama.** Chrome no deja que un programa llame a una extensión, y la ventana de Cajón de sastre usa otro perfil de Chrome (C-08), así que no la ve. La extensión espera hasta 25 s cada pregunta y repite con `chrome.alarms`, porque el service worker de Manifest V3 se duerme.
 - **La clave viaja dentro del zip.** El zip se arma en cada descarga y lleva un `config.json` con la dirección del servidor y la clave: no hay que copiar ningún código. Si el zip se comparte, «Generar otra clave» anula el anterior.
 - **Un identificador fijo para la extensión.** El manifiesto lleva una clave pública fija, así que el identificador es siempre el mismo y el servidor puede exigir su origen (ADR-0038). La clave privada no se guarda en ningún sitio: una extensión descomprimida no la necesita.
-- **Pestaña en segundo plano y cerrada al terminar**, para no quitarle al usuario lo que está mirando.
+- **Pestaña en segundo plano y cerrada al terminar**, para no quitarle al usuario lo que está mirando. Cambiado por ADR-0039: la pestaña se abre en primer plano.
 - **Los selectores salen de la página real.** Los nombres y la estructura del diálogo dependen del idioma del usuario y de cómo los cambie Atlassian: se toman una vez de la página de un ticket del sitio con el diálogo abierto, solo leyendo, y van en una tabla del script.
 
 ## Alternativas descartadas
