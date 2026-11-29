@@ -1,10 +1,12 @@
 /** Tipos y ayudas de «Registrar trabajo» (RT-10 a RT-45). */
 
-export type EntryStatus = 'pending' | 'running' | 'done' | 'failed' | 'unknown';
+export type EntryStatus = 'pending' | 'running' | 'done' | 'failed' | 'unknown' | 'cancelled';
 
 /** RT-11 */
 export interface Entry {
   id: number;
+  /** RT-17: el lote, o null si se creó suelto. */
+  batchId: number | null;
   ticket: string;
   timeSpent: string;
   date: string;
@@ -29,12 +31,35 @@ export interface ExtensionStatus {
 
 /** RT-42 */
 export const STATUS_LABELS: Record<EntryStatus, string> = {
-  pending: 'Pendiente',
+  pending: 'En cola',
   running: 'Registrando',
   done: 'Registrado',
   failed: 'Error',
   unknown: 'Desconocido',
+  cancelled: 'Cancelado',
 };
+
+/** RT-17: lo que responde POST /batches. */
+export interface Batch {
+  batchId: number;
+  entries: Entry[];
+}
+
+/** RT-17: un error de una línea del lote. */
+export interface LineError {
+  line: number;
+  message: string;
+}
+
+/** RT-47: cuántos registros hay en cada estado, en el orden de STATUS_LABELS, sin los que no tienen ninguno. */
+export function counts(entries: Entry[]): { status: EntryStatus; label: string; count: number }[] {
+  return (Object.keys(STATUS_LABELS) as EntryStatus[])
+    .map((status) => ({ status, label: STATUS_LABELS[status], count: entries.filter((e) => e.status === status).length }))
+    .filter((c) => c.count > 0);
+}
+
+/** RT-42, RT-47: cada cuánto se pide la lista mientras alguno espera. */
+export const POLL_MS = 3000;
 
 /** RT-42: la lista se sigue pidiendo mientras alguno espera a la extensión. */
 export function waiting(entries: Entry[]): boolean {

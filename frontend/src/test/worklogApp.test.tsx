@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
-import { ticketOfPath, todayIso, waiting, type ConfigView, type Entry, type ExtensionStatus } from '../apps/worklog/types';
+import { counts, ticketOfPath, todayIso, waiting, type ConfigView, type Entry, type ExtensionStatus } from '../apps/worklog/types';
 import { WorklogApp } from '../apps/worklog/WorklogApp';
 import { createAppApi } from '../platform/appApi';
 import { installFakeServer, resetShell, type Call, type FakeServer } from './fakeServer';
@@ -21,6 +21,7 @@ let notices: string[];
 
 function entry(partial: Partial<Entry> & { id: number }): Entry {
   return {
+    batchId: null,
     ticket: 'PA-7',
     timeSpent: '1h 30m',
     date: '2026-11-28',
@@ -69,6 +70,32 @@ function route(call: Call): { status?: number; body?: unknown } | undefined {
   if (del && call.method === 'DELETE') {
     entries = entries.filter((e) => e.id !== Number(del[1]));
     return { status: 200, body: {} };
+  }
+  // RT-17 simulado: cada línea con «MAL» es un error; las demás, <ticket> <tiempo> <fecha> [<comentario>].
+  if (path === '/batches') {
+    const lines = (call.body as { text: string }).text.split('\n');
+    const errors = lines.flatMap((l, i) => (l.includes('MAL') ? [{ line: i + 1, message: '«Ticket» debe ser una clave de Jira, como ABC-123' }] : []));
+    if (errors.length > 0) {
+      return { status: 400, body: { code: 'invalid_batch', message: `Hay ${errors.length} líneas con errores`, details: { lines: errors } } };
+    }
+    const batchId = 7;
+    const created = lines
+      .map((l) => l.trim())
+      .filter((l) => l !== '' && !l.startsWith('#'))
+      .map((l) => {
+        const [ticket, time] = l.split(' ');
+        return entry({ id: nextId++, batchId, ticket, timeSpent: time, date: '2026-11-03' });
+      });
+    entries = [...created].reverse().concat(entries);
+    return { status: 201, body: { batchId, entries: created } };
+  }
+  const stop = /^\/batches\/(\d+)\/stop$/.exec(path);
+  if (stop) {
+    const n = entries.filter((e) => e.batchId === Number(stop[1]) && e.status === 'pending').length;
+    entries = entries.map((e) =>
+      e.batchId === Number(stop[1]) && e.status === 'pending' ? { ...e, status: 'cancelled', message: 'Lote parado' } : e,
+    );
+    return { body: { cancelled: n } };
   }
   const retry = /^\/entries\/(\d+)\/retry$/.exec(path);
   if (retry) {
@@ -125,11 +152,11 @@ afterEach(() => {
 });
 
 describe('RT-40 secciones', () => {
-  it('RT-40: tiene «Registrar», «Extensión» y «Conexión», y abre en «Registrar»', async () => {
+  it('RT-40: tiene «Registrar», «Registro masivo», «Extensión» y «Conexión», y abre en «Registrar»', async () => {
     render(<Harness />);
     await screen.findByRole('form', { name: 'Registrar trabajo' });
     const tabs = within(screen.getByRole('navigation', { name: 'Secciones' })).getAllByRole('button');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Registrar', 'Extensión', 'Conexión']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Registrar', 'Registro masivo', 'Extensión', 'Conexión']);
     expect((tabs[0]).getAttribute('aria-current')).toBe('page');
   });
 
@@ -361,5 +388,85 @@ describe('RT-45 conexión', () => {
     await waitFor(() => expect(notices).toContain('Sitio guardado.'));
     expect(server.callsTo('PUT', `${BASE}/config`).at(-1)?.body).toEqual({ siteUrl: SITE });
     expect(screen.queryByText('Falta el sitio de Jira Cloud.')).toBeNull();
+  });
+});
+
+describe('RT-46, RT-47 registro masivo', () => {
+  const batchForm = () => screen.getByRole('form', { name: 'Registro masivo' });
+  const textBox = () => within(batchForm()).getByRole('textbox') as HTMLTextAreaElement;
+
+  it('RT-46: con errores lista cada línea y no crea nada; el texto se queda como estaba', async () => {
+    render(<Harness start="/batch" />);
+    await screen.findByRole('form', { name: 'Registro masivo' });
+    const text = 'AT-1 1h 03/nov/26\nMAL 1h 03/nov/26\n# nota\nMAL otra';
+    fireEvent.change(textBox(), { target: { value: text } });
+    fireEvent.click(within(batchForm()).getByRole('button', { name: 'Registrar lote' }));
+    const alert = await within(batchForm()).findByRole('alert');
+    expect(alert.textContent).toContain('Hay 2 líneas con errores');
+    expect(within(alert).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Línea 2: «Ticket» debe ser una clave de Jira, como ABC-123',
+      'Línea 4: «Ticket» debe ser una clave de Jira, como ABC-123',
+    ]);
+    expect(textBox().value).toBe(text);
+    expect(entries).toEqual([]);
+  });
+
+  it('RT-46: crea el lote, avisa, vacía el cuadro y lo recuerda al cambiar de sección', async () => {
+    render(<Harness start="/batch" />);
+    await screen.findByRole('form', { name: 'Registro masivo' });
+    expect(textBox().placeholder).toContain('AT-2 2h 30m 04/nov/26');
+    fireEvent.change(textBox(), { target: { value: 'AT-1 1h 03/nov/26' } });
+    // Se recuerda: al volver a la sección sigue ahí.
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Registro masivo' }));
+    await waitFor(() => expect(textBox().value).toBe('AT-1 1h 03/nov/26'));
+
+    fireEvent.change(textBox(), { target: { value: '# Semana\nAT-1 1h 03/nov/26 Notas\n\nAT-2 2h 04/nov/26' } });
+    fireEvent.click(within(batchForm()).getByRole('button', { name: 'Registrar lote' }));
+    const table = await screen.findByRole('table', { name: 'Registros del lote 7' });
+    expect(notices).toContain('Lote 7 en cola: 2 registros');
+    expect(textBox().value).toBe('');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0].textContent)).toEqual(['AT-1', 'AT-2']);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[4].textContent)).toEqual(['En cola', 'En cola']);
+    expect(screen.getByRole('region', { name: 'Lote 7' }).textContent).toContain('En cola: 2');
+  });
+
+  it('RT-47: «Parar lote» pide confirmación y deja cancelados los que siguen en cola', async () => {
+    render(<Harness start="/batch" />);
+    await screen.findByRole('form', { name: 'Registro masivo' });
+    fireEvent.change(textBox(), { target: { value: 'AT-1 1h 03/nov/26\nAT-2 1h 03/nov/26\nAT-3 1h 03/nov/26' } });
+    fireEvent.click(within(batchForm()).getByRole('button', { name: 'Registrar lote' }));
+    await screen.findByRole('table', { name: 'Registros del lote 7' });
+    entries = entries.map((e) => (e.ticket === 'AT-1' ? { ...e, status: 'running' } : e));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Parar lote' }));
+    // Antes de preguntar se pide la lista, para contar los que siguen en cola de verdad.
+    const dialog = await screen.findByRole('alertdialog', { name: 'Parar lote' });
+    expect(dialog.textContent).toContain('Los 2 registros que siguen en cola pasarán a «Cancelado»');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(server.callsTo('POST', `${BASE}/batches/7/stop`)).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Parar lote' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Parar lote' }));
+    await waitFor(() => expect(notices).toContain('Lote 7 parado: 2 cancelados'));
+    const table = screen.getByRole('table', { name: 'Registros del lote 7' });
+    await waitFor(() =>
+      expect(within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[4].textContent)).toEqual([
+        'Registrando',
+        'CanceladoLote parado',
+        'CanceladoLote parado',
+      ]),
+    );
+    expect(screen.queryByRole('button', { name: 'Parar lote' })).toBeNull();
+  });
+
+  it('RT-47: el recuento por estado', () => {
+    expect(
+      counts([entry({ id: 1, status: 'done' }), entry({ id: 2, status: 'done' }), entry({ id: 3, status: 'cancelled' })]),
+    ).toEqual([
+      { status: 'done', label: 'Registrado', count: 2 },
+      { status: 'cancelled', label: 'Cancelado', count: 1 },
+    ]);
   });
 });

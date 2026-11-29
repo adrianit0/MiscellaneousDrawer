@@ -296,7 +296,7 @@ class WorklogAppTest {
         assertThat(list).hasSize(100);
         assertThat(list.get(0).get("ticket").asText()).isEqualTo("PA-102");
         assertThat(list.get(99).get("ticket").asText()).isEqualTo("PA-3");
-        assertThat(list.get(0).fieldNames()).toIterable().containsExactly("id", "ticket", "timeSpent", "date", "comment",
+        assertThat(list.get(0).fieldNames()).toIterable().containsExactly("id", "batchId", "ticket", "timeSpent", "date", "comment",
                 "status", "message", "createdAt", "updatedAt");
     }
 
@@ -326,6 +326,153 @@ class WorklogAppTest {
         result(id, "{\"ok\": true}");
         assertError(api.post(BASE + "/entries/" + id + "/retry", ""), 409, "entry_not_retryable");
         assertError(api.post(BASE + "/entries/999/retry", ""), 404, "not_found");
+    }
+
+    // --- Lotes (RT-17 a RT-19, RT-25) ---
+
+    private HttpResponse<String> postBatch(String text) {
+        return api.post(BASE + "/batches", JSON.createObjectNode().put("text", text).toString());
+    }
+
+    private JsonNode batch(String text) {
+        HttpResponse<String> r = postBatch(text);
+        assertThat(r.statusCode()).as(r.body()).isEqualTo(201);
+        return TestApi.json(r);
+    }
+
+    private static final String EXAMPLE = String.join("\n",
+            "# Semana 45",
+            "AT-1 1h 03/nov/26 Comentario de pruebas",
+            "",
+            "   ",
+            "  at-2 2h 30m 04/NOV/26  ",
+            "AT-3 45m 1/dic/25 Con 2h y 05/nov/26 dentro");
+
+    @Test
+    void rt17_creates_the_entries_of_a_batch_in_order_ignoring_blanks_and_comments() {
+        site();
+        JsonNode b = batch(EXAMPLE);
+        long id = b.get("batchId").asLong();
+        List<JsonNode> list = new ArrayList<>();
+        b.get("entries").forEach(list::add);
+        assertThat(list).extracting(e -> e.get("ticket").asText()).containsExactly("AT-1", "AT-2", "AT-3");
+        assertThat(list).extracting(e -> e.get("timeSpent").asText()).containsExactly("1h", "2h 30m", "45m");
+        assertThat(list).extracting(e -> e.get("date").asText()).containsExactly("2026-11-03", "2026-11-04", "2025-12-01");
+        assertThat(list).extracting(e -> e.get("comment").isNull() ? null : e.get("comment").asText())
+                .containsExactly("Comentario de pruebas", null, "Con 2h y 05/nov/26 dentro");
+        assertThat(list).allSatisfy(e -> {
+            assertThat(e.get("status").asText()).isEqualTo("pending");
+            assertThat(e.get("batchId").asLong()).isEqualTo(id);
+        });
+        assertThat(entries()).hasSize(3);
+        assertThat(create(entry("PA-9", "1h", "2026-11-29", null)).get("batchId").isNull()).isTrue();
+    }
+
+    @Test
+    void rt17_a_wrong_line_creates_nothing_and_every_error_says_its_line() {
+        site();
+        HttpResponse<String> r = postBatch(String.join("\n",
+                "AT-1 1h 03/nov/26",
+                "AT-01 1h 03/nov/26",
+                "# AT-02 mal pero comentado",
+                "AT-3 1,5h 03/nov/26",
+                "AT-4 1h 03/xyz/26",
+                "AT-5 1h 30/nov/26",
+                "AT-6 1h",
+                "AT-7 1h 31/sep/26"));
+        assertError(r, 400, "invalid_batch");
+        JsonNode lines = TestApi.json(r).at("/details/lines");
+        assertThat(lines).extracting(l -> l.get("line").asInt()).containsExactly(2, 4, 5, 6, 7, 8);
+        assertThat(lines.get(0).get("message").asText()).isEqualTo("«Ticket» debe ser una clave de Jira, como ABC-123");
+        assertThat(lines.get(1).get("message").asText()).startsWith("«Tiempo»");
+        assertThat(lines.get(2).get("message").asText()).startsWith("«Fecha»");
+        assertThat(lines.get(3).get("message").asText()).startsWith("«Fecha»");
+        assertThat(lines.get(4).get("message").asText()).startsWith("La línea debe ser");
+        assertThat(lines.get(5).get("message").asText()).startsWith("«Fecha»");
+        assertThat(TestApi.json(r).get("message").asText()).isEqualTo("Hay 6 líneas con errores");
+        assertThat(entries()).isEmpty();
+    }
+
+    @Test
+    void rt17_rejects_an_empty_or_too_big_batch_and_needs_the_site() {
+        assertError(postBatch("AT-1 1h 03/nov/26"), 409, "not_configured");
+        site();
+        assertError(postBatch("\n# solo comentarios\n"), 400, "invalid_batch");
+        StringBuilder many = new StringBuilder();
+        for (int i = 1; i <= 101; i++) {
+            many.append("AT-").append(i).append(" 1h 03/nov/26\n");
+        }
+        assertError(postBatch(many.toString()), 400, "invalid_batch");
+        assertError(api.post(BASE + "/batches", "{\"text\": 7}"), 400, "invalid_batch");
+        assertThat(entries()).isEmpty();
+    }
+
+    @Test
+    void rt25_rt19_a_batch_goes_one_at_a_time_in_order_an_error_does_not_stop_it_and_notifies_once() throws IOException {
+        site();
+        JsonNode b = batch(EXAMPLE);
+        long[] ids = new long[3];
+        for (int i = 0; i < 3; i++) {
+            ids[i] = b.get("entries").get(i).get("id").asLong();
+        }
+        assertThat(next().get("id").asLong()).isEqualTo(ids[0]);
+        assertThat(next().isNull()).isTrue();
+        result(ids[0], "{\"ok\": false, \"message\": \"Error de Jira\"}");
+        assertThat(next().get("id").asLong()).isEqualTo(ids[1]);
+        result(ids[1], "{\"ok\": true}");
+        assertThat(sent).isEmpty();
+        assertThat(next().get("id").asLong()).isEqualTo(ids[2]);
+        result(ids[2], "{\"ok\": true}");
+        assertThat(sent).containsExactly(new Sent("Lote " + b.get("batchId").asLong() + " terminado",
+                "2 registrados, 1 con error", NotificationKind.ERROR));
+        // Volver a intentar uno no notifica el lote otra vez.
+        api.post(BASE + "/entries/" + ids[0] + "/retry", "");
+        next();
+        result(ids[0], "{\"ok\": true}");
+        assertThat(sent).hasSize(1);
+    }
+
+    @Test
+    void rt19_a_batch_all_registered_is_a_success() throws IOException {
+        site();
+        JsonNode b = batch("AT-1 1h 03/nov/26\nAT-2 1h 04/nov/26");
+        for (int i = 0; i < 2; i++) {
+            result(next().get("id").asLong(), "{\"ok\": true}");
+        }
+        assertThat(sent).containsExactly(new Sent("Lote " + b.get("batchId").asLong() + " terminado", "2 registrados",
+                NotificationKind.SUCCESS));
+    }
+
+    @Test
+    void rt18_stopping_cancels_the_waiting_ones_and_lets_the_running_one_finish() throws IOException {
+        site();
+        long batchId = batch(EXAMPLE).get("batchId").asLong();
+        long first = next().get("id").asLong();
+        JsonNode stopped = TestApi.json(api.post(BASE + "/batches/" + batchId + "/stop", ""));
+        assertThat(stopped.get("cancelled").asInt()).isEqualTo(2);
+        assertThat(entries()).extracting(e -> e.get("status").asText()).containsExactly("cancelled", "cancelled", "running");
+        assertThat(entries().get(0).get("message").asText()).isEqualTo("Lote parado");
+        assertThat(sent).isEmpty();
+        assertThat(next().isNull()).isTrue();
+        result(first, "{\"ok\": true}");
+        assertThat(sent).containsExactly(new Sent("Lote " + batchId + " terminado", "1 registrados, 2 cancelados",
+                NotificationKind.ERROR));
+        assertThat(TestApi.json(api.post(BASE + "/batches/" + batchId + "/stop", "")).get("cancelled").asInt()).isZero();
+        assertThat(sent).hasSize(1);
+        assertError(api.post(BASE + "/entries/" + entries().get(0).get("id").asLong() + "/retry", ""), 409,
+                "entry_not_retryable");
+        assertError(api.post(BASE + "/batches/999/stop", ""), 404, "not_found");
+    }
+
+    @Test
+    void rt19_stopping_a_batch_with_nothing_running_notifies_at_once_and_unknown_counts() throws IOException {
+        site();
+        long batchId = batch("AT-1 1h 03/nov/26\nAT-2 1h 04/nov/26").get("batchId").asLong();
+        next();
+        clock.now = NOW.plusSeconds(120);
+        api.post(BASE + "/batches/" + batchId + "/stop", "");
+        assertThat(sent).containsExactly(new Sent("Lote " + batchId + " terminado", "1 desconocidos, 1 cancelados",
+                NotificationKind.ERROR));
     }
 
     // --- La extensión (RT-14, RT-15, RT-20 a RT-23) ---

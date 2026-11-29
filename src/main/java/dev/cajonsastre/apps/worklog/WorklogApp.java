@@ -62,7 +62,7 @@ public final class WorklogApp implements MiniApp {
 
     @Override
     public List<String> migrations() {
-        return List.of("db/apps/worklog/V001__initial.sql");
+        return List.of("db/apps/worklog/V001__initial.sql", "db/apps/worklog/V002__batches.sql");
     }
 
     @Override
@@ -115,6 +115,22 @@ public final class WorklogApp implements MiniApp {
             ctx.status(204);
         });
         routes.post("/entries/{id}/retry", ctx -> ctx.json(entries.retry(id(ctx))));
+
+        // RT-17, RT-18
+        routes.post("/batches", ctx -> {
+            List<Entries.Draft> drafts = entries.batch(body(ctx));
+            configs.get().requireSite();
+            ctx.status(201).json(entries.createBatch(drafts));
+        });
+        routes.post("/batches/{id}/stop", ctx -> {
+            long batch;
+            try {
+                batch = Long.parseLong(ctx.pathParam("id"));
+            } catch (NumberFormatException e) {
+                throw ApiError.notFound("not_found", "El lote no existe");
+            }
+            ctx.json(Map.of("cancelled", entries.stop(batch)));
+        });
 
         // RT-20 a RT-22: la extensión, con su clave y su origen (P-34).
         routes.external(EXTENSION_ORIGIN, key -> configs.get().matches(key))

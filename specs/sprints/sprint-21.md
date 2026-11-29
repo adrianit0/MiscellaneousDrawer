@@ -8,7 +8,7 @@ El usuario lo pidió el 2026-11-29. Va antes de las métricas de flujo y los avi
 
 ## Requisitos cubiertos
 
-- Registrar trabajo: RT-01 a RT-45 (nuevos).
+- Registrar trabajo: RT-01 a RT-47 (nuevos; el registro masivo, RT-17 a RT-19, RT-25, RT-46 y RT-47, se añadió durante el sprint, ADR-0040).
 - Plataforma: P-34 (nuevo).
 - Seguridad: S-12, S-13 y S-15 (cambiados). API: A-03 (cambiado).
 - Tableros Jira: JR-55 (nuevo) y JR-71 (cambiado).

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, useMiniApp } from '../../platform';
+import { BatchSection } from './BatchSection';
+import { Confirm, EntriesTable } from './parts';
 import styles from './worklog.module.css';
 import {
-  STATUS_LABELS,
+  POLL_MS,
   downloadBase64,
   errorMessage,
-  shownDate,
   shownMoment,
   ticketOfPath,
   todayIso,
@@ -18,12 +19,11 @@ import {
 /** RT-40 */
 const SECTIONS = [
   { path: '', label: 'Registrar' },
+  { path: '/batch', label: 'Registro masivo' },
   { path: '/extension', label: 'Extensión' },
   { path: '/connection', label: 'Conexión' },
 ];
 
-/** RT-42 */
-const POLL_MS = 3000;
 
 function sectionOf(path: string) {
   return SECTIONS.find((s) => s.path === path) ?? SECTIONS[0];
@@ -83,6 +83,7 @@ export function WorklogApp() {
         )}
         {!config && !error && <p className={styles.muted}>Cargando…</p>}
         {config && section.path === '' && <Register config={config} entryTicket={entryTicket} />}
+        {config && section.path === '/batch' && <BatchSection config={config} />}
         {config && section.path === '/extension' && <ExtensionSection />}
         {config && section.path === '/connection' && <Connection config={config} onSaved={setConfig} />}
       </div>
@@ -237,55 +238,13 @@ function Register({ config, entryTicket }: { config: ConfigView; entryTicket: { 
       )}
       {entries && entries.length === 0 && <p className={styles.muted}>Todavía no has registrado trabajo.</p>}
       {entries && entries.length > 0 && (
-        <table className={styles.table} aria-label="Registros">
-          <thead>
-            <tr>
-              <th>Ticket</th>
-              <th>Tiempo</th>
-              <th>Fecha</th>
-              <th>Comentario</th>
-              <th>Estado</th>
-              <th>
-                <span className={styles.hidden}>Acciones</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((e) => (
-              <tr key={e.id}>
-                <td>
-                  {config.siteUrl ? <a href={`${config.siteUrl}/browse/${e.ticket}`}>{e.ticket}</a> : e.ticket}
-                </td>
-                <td>{e.timeSpent}</td>
-                <td>{shownDate(e.date)}</td>
-                <td className={styles.comment}>{e.comment}</td>
-                <td>
-                  <span className={styles.status} data-status={e.status}>
-                    {STATUS_LABELS[e.status]}
-                  </span>
-                  {e.message && <div className={styles.message}>{e.message}</div>}
-                </td>
-                <td className={styles.rowActions}>
-                  {e.status === 'pending' && (
-                    <button type="button" onClick={() => void act(() => api.delete(`/entries/${e.id}`))}>
-                      Cancelar
-                    </button>
-                  )}
-                  {(e.status === 'failed' || e.status === 'unknown') && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        e.status === 'unknown' ? setConfirmRetry(e) : void act(() => api.post(`/entries/${e.id}/retry`, {}))
-                      }
-                    >
-                      Volver a intentar
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <EntriesTable
+          entries={entries}
+          siteUrl={config.siteUrl}
+          label="Registros"
+          onCancel={(e) => void act(() => api.delete(`/entries/${e.id}`))}
+          onRetry={(e) => (e.status === 'unknown' ? setConfirmRetry(e) : void act(() => api.post(`/entries/${e.id}/retry`, {})))}
+        />
       )}
 
       {confirmRetry && (
@@ -455,53 +414,5 @@ function Connection({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
         </button>
       </div>
     </form>
-  );
-}
-
-// --- Confirmación (U-05) ---
-
-function Confirm({
-  title,
-  action,
-  onAnswer,
-  children,
-}: {
-  title: string;
-  action: string;
-  onAnswer: (yes: boolean) => void;
-  children: React.ReactNode;
-}) {
-  const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    dialog.current?.querySelector<HTMLElement>('button[data-primary]')?.focus();
-  }, []);
-  return (
-    <div className={styles.overlay}>
-      <div
-        ref={dialog}
-        className={styles.dialog}
-        role="alertdialog"
-        aria-modal="true"
-        aria-label={title}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onAnswer(false);
-          }
-        }}
-      >
-        <h2>{title}</h2>
-        <div className={styles.dialogBody}>{children}</div>
-        <div className={styles.actions}>
-          <button type="button" onClick={() => onAnswer(false)}>
-            Cancelar
-          </button>
-          <button type="button" data-primary className={styles.danger} onClick={() => onAnswer(true)}>
-            {action}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }

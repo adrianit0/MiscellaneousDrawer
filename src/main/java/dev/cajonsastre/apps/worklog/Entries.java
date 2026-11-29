@@ -26,7 +26,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * RT-10 a RT-16, RT-21, RT-22: los registros de trabajo y sus estados. La extensión los toma de uno en uno y nunca se
+ * RT-10 a RT-19, RT-21, RT-22, RT-25: los registros de trabajo, sus lotes y sus estados. La extensión los toma de uno en uno y nunca se
  * reintentan solos (RT-14).
  */
 final class Entries {
@@ -36,6 +36,8 @@ final class Entries {
     static final String DONE = "done";
     static final String FAILED = "failed";
     static final String UNKNOWN = "unknown";
+    /** RT-18 */
+    static final String CANCELLED = "cancelled";
 
     /** RT-11 */
     static final int LIST_LIMIT = 100;
@@ -52,6 +54,15 @@ final class Entries {
     private static final Pattern TIME = Pattern.compile("(?:" + NUMBER + "w)?\\s*(?:" + NUMBER + "d)?\\s*(?:" + NUMBER
             + "h)?\\s*(?:" + NUMBER + "m)?");
     private static final String[] UNITS = {"w", "d", "h", "m"};
+    /** RT-17 */
+    static final int MAX_BATCH = 100;
+    static final int MAX_BATCH_TEXT = 20_000;
+    static final String STOPPED_MESSAGE = "Lote parado";
+    private static final List<String> MONTHS = List.of("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep",
+            "oct", "nov", "dic");
+    /** RT-17: la clave, el tiempo hasta la primera fecha, la fecha y el resto como comentario. */
+    private static final Pattern LINE = Pattern.compile(
+            "(\\S+)\\s+(\\S.*?)\\s+([0-9]{1,2})/(\\p{L}{3})/([0-9]{2})(?:\\s+(.*))?");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
     private static final DateTimeFormatter SHOWN = DateTimeFormatter.ofPattern("dd/MM/uuuu");
@@ -82,20 +93,90 @@ final class Entries {
             throw new ApiError(400, "invalid_entry", "El registro debe ser un objeto JSON");
         }
         String ticket = text(body, "ticket");
-        ticket = ticket == null ? null : ticket.toUpperCase(Locale.ROOT);
-        if (ticket == null || !TICKET.matcher(ticket).matches()) {
+        String time = text(body, "timeSpent");
+        LocalDate date = isoDate(text(body, "date"));
+        return check(ticket, time, date, text(body, "comment"));
+    }
+
+    /** RT-10: cada valor, en el orden del formulario; date null es una fecha que no se pudo leer. */
+    private Draft check(String ticket, String time, LocalDate date, String comment) {
+        String key = ticket == null ? null : ticket.toUpperCase(Locale.ROOT);
+        if (key == null || !TICKET.matcher(key).matches()) {
             throw invalid("ticket", "«Ticket» debe ser una clave de Jira, como ABC-123");
         }
-        String time = normalizeTime(text(body, "timeSpent"));
-        if (time == null) {
+        String normalized = normalizeTime(time);
+        if (normalized == null) {
             throw invalid("timeSpent", "«Tiempo» debe ser como 1h 30m, 45m o 1d 2h, y mayor que cero");
         }
-        LocalDate date = date(text(body, "date"));
-        String comment = text(body, "comment");
+        LocalDate today = today();
+        if (date == null || date.isAfter(today) || date.isBefore(today.minusDays(365))) {
+            throw invalid("date", "«Fecha» debe ser un día de los últimos 365, sin pasar de hoy");
+        }
         if (comment != null && comment.length() > MAX_COMMENT) {
             throw invalid("comment", "«Comentario» puede tener " + MAX_COMMENT + " caracteres como mucho");
         }
-        return new Draft(ticket, time, date, comment);
+        return new Draft(key, normalized, date, comment);
+    }
+
+    /** RT-17: un texto con una línea por registro; las vacías y las que empiezan por # no cuentan. */
+    List<Draft> batch(JsonNode body) {
+        if (body == null || !body.isObject() || !body.path("text").isTextual()) {
+            throw new ApiError(400, "invalid_batch", "El lote debe ser {\"text\": …}", Map.of("lines", List.of()));
+        }
+        String text = body.get("text").asText();
+        if (text.length() > MAX_BATCH_TEXT) {
+            throw new ApiError(400, "invalid_batch", "El texto puede tener " + MAX_BATCH_TEXT + " caracteres como mucho",
+                    Map.of("lines", List.of()));
+        }
+        List<Draft> drafts = new ArrayList<>();
+        List<Map<String, Object>> errors = new ArrayList<>();
+        String[] lines = text.split("\\R", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].strip();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            try {
+                drafts.add(line(line));
+            } catch (ApiError e) {
+                errors.add(Map.of("line", i + 1, "message", e.getMessage()));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new ApiError(400, "invalid_batch", errors.size() == 1 ? "Hay 1 línea con errores"
+                    : "Hay " + errors.size() + " líneas con errores", Map.of("lines", errors));
+        }
+        if (drafts.isEmpty()) {
+            throw new ApiError(400, "invalid_batch", "No hay ninguna línea que registrar", Map.of("lines", List.of()));
+        }
+        if (drafts.size() > MAX_BATCH) {
+            throw new ApiError(400, "invalid_batch", "Un lote puede tener " + MAX_BATCH + " registros como mucho",
+                    Map.of("lines", List.of()));
+        }
+        return drafts;
+    }
+
+    /** RT-17: {@code <ticket> <tiempo> <fecha> [<comentario>]}. */
+    private Draft line(String line) {
+        Matcher m = LINE.matcher(line);
+        if (!m.matches()) {
+            throw invalid("line", "La línea debe ser <ticket> <tiempo> <fecha> [<comentario>], con la fecha como 03/nov/26");
+        }
+        String comment = m.group(6) == null || m.group(6).isBlank() ? null : m.group(6).strip();
+        return check(m.group(1), m.group(2), shortDate(m.group(3), m.group(4), m.group(5)), comment);
+    }
+
+    /** RT-17: día de 1 o 2 cifras, mes abreviado en español y año de 2 cifras; null si el día no existe. */
+    private static LocalDate shortDate(String day, String month, String year) {
+        int index = MONTHS.indexOf(month.toLowerCase(Locale.ROOT));
+        if (index < 0) {
+            return null;
+        }
+        try {
+            return LocalDate.of(2000 + Integer.parseInt(year), index + 1, Integer.parseInt(day));
+        } catch (java.time.DateTimeException e) {
+            return null;
+        }
     }
 
     /** RT-10: las partes separadas por un espacio, o null si no cumple el formato o es cero. */
@@ -119,18 +200,12 @@ final class Entries {
         return parts.isEmpty() || !positive ? null : String.join(" ", parts);
     }
 
-    private LocalDate date(String value) {
-        LocalDate date;
+    private static LocalDate isoDate(String value) {
         try {
-            date = value == null ? null : LocalDate.parse(value, DATE);
+            return value == null ? null : LocalDate.parse(value, DATE);
         } catch (DateTimeParseException e) {
-            date = null;
+            return null;
         }
-        LocalDate today = today();
-        if (date == null || date.isAfter(today) || date.isBefore(today.minusDays(365))) {
-            throw invalid("date", "«Fecha» debe ser un día de los últimos 365, sin pasar de hoy");
-        }
-        return date;
     }
 
     LocalDate today() {
@@ -206,6 +281,87 @@ final class Entries {
             arrivals.notifyAll();
         }
         return view(row);
+    }
+
+    // --- Lotes (RT-17 a RT-19) ---
+
+    /** RT-17: crea el lote y sus registros, en el orden del texto. */
+    Map<String, Object> createBatch(List<Draft> drafts) {
+        long batchId = store.write(s -> {
+            EntryMapper m = s.getMapper(EntryMapper.class);
+            String at = now();
+            m.insertBatch(at);
+            long id = m.lastId();
+            for (Draft d : drafts) {
+                m.insertInBatch(id, d.ticket(), d.timeSpent(), d.date().toString(), d.comment(), at);
+            }
+            return id;
+        });
+        List<EntryMapper.Row> rows = store.read(s -> s.getMapper(EntryMapper.class).ofBatch(batchId));
+        log.info("Lote {} creado: {} registros pendientes", batchId, rows.size());
+        synchronized (arrivals) {
+            arrivals.notifyAll();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("batchId", batchId);
+        out.put("entries", rows.stream().map(Entries::view).toList());
+        return out;
+    }
+
+    /** RT-18: los pendientes del lote pasan a cancelados; el que está en marcha sigue. */
+    int stop(long batchId) {
+        expire();
+        int cancelled = store.write(s -> {
+            EntryMapper m = s.getMapper(EntryMapper.class);
+            if (m.batchExists(batchId) == 0) {
+                throw ApiError.notFound("not_found", "El lote no existe");
+            }
+            int n = 0;
+            String at = now();
+            for (EntryMapper.Row r : m.ofBatch(batchId)) {
+                if (r.status().equals(PENDING)) {
+                    m.setStatus(r.id(), CANCELLED, STOPPED_MESSAGE, null, at);
+                    n++;
+                }
+            }
+            return n;
+        });
+        log.info("Lote {} parado: {} cancelados", batchId, cancelled);
+        finishBatch(batchId);
+        return cancelled;
+    }
+
+    /** RT-19: si el lote ya no tiene nada pendiente ni en marcha, lo notifica una sola vez. */
+    private void finishBatch(Long batchId) {
+        if (batchId == null) {
+            return;
+        }
+        List<EntryMapper.Row> rows = store.write(s -> {
+            EntryMapper m = s.getMapper(EntryMapper.class);
+            List<EntryMapper.Row> all = m.ofBatch(batchId);
+            boolean open = all.stream().anyMatch(r -> r.status().equals(PENDING) || r.status().equals(RUNNING));
+            return open || m.markNotified(batchId) == 0 ? null : all;
+        });
+        if (rows == null) {
+            return;
+        }
+        Map<String, Long> counts = new java.util.HashMap<>();
+        rows.forEach(r -> counts.merge(r.status(), 1L, Long::sum));
+        List<String> parts = new ArrayList<>();
+        addCount(parts, counts.get(DONE), "registrados");
+        addCount(parts, counts.get(FAILED), "con error");
+        addCount(parts, counts.get(UNKNOWN), "desconocidos");
+        addCount(parts, counts.get(CANCELLED), "cancelados");
+        boolean allDone = counts.getOrDefault(DONE, 0L) == rows.size();
+        log.info("Lote {} terminado", batchId);
+        notifications.send("Lote " + batchId + " terminado", String.join(", ", parts),
+                allDone ? NotificationKind.SUCCESS : NotificationKind.ERROR, null);
+    }
+
+    private static void addCount(List<String> parts, Long n, String label) {
+        if (n != null && n > 0) {
+            parts.add(n + " " + label);
+        }
     }
 
     // --- La extensión (RT-21, RT-22) ---
@@ -292,6 +448,7 @@ final class Entries {
         });
         log.info("Registro {}: {}", id, status);
         notifyStatus(row);
+        finishBatch(row.batchId());
     }
 
     // --- RT-14, RT-15 ---
@@ -313,10 +470,15 @@ final class Entries {
         for (EntryMapper.Row r : expired) {
             log.info("Registro {}: desconocido, la extensión no respondió", r.id());
             notifyStatus(r);
+            finishBatch(r.batchId());
         }
     }
 
+    /** RT-15: solo los registros sueltos; los de un lote los notifica su lote (RT-19). */
     private void notifyStatus(EntryMapper.Row row) {
+        if (row.batchId() != null) {
+            return;
+        }
         switch (row.status()) {
             case DONE -> notifications.send("Trabajo registrado en " + row.ticket(),
                     row.timeSpent() + " el " + LocalDate.parse(row.workDate()).format(SHOWN), NotificationKind.SUCCESS, null);
@@ -347,6 +509,7 @@ final class Entries {
     static Map<String, Object> view(EntryMapper.Row r) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", r.id());
+        out.put("batchId", r.batchId());
         out.put("ticket", r.ticket());
         out.put("timeSpent", r.timeSpent());
         out.put("date", r.workDate());

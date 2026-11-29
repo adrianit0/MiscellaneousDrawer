@@ -240,3 +240,23 @@
   justify-content: flex-end;
   padding: 0 16px 16px;
 }
+
+/* RT-46, RT-47 */
+.batchText {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.lineErrors {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.status[data-status='cancelled'] {
+  background: var(--border);
+  color: var(--text);
+}
