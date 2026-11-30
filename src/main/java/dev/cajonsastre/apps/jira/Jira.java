@@ -78,11 +78,12 @@ final class Jira {
     /**
      * JR-20: customer es el texto del campo del cliente (JR-28) o null; priorityId y priorityName son null si el ticket
      * no tiene prioridad; created y updated, como los da Jira; type es null si no tiene un tipo válido; parent es la
-     * clave del padre si cumple JR-63, o null; id es el identificador numérico de Jira (JR-81), o null si no lo es.
+     * clave del padre si cumple JR-63, o null; id es el identificador numérico de Jira (JR-81), o null si no lo es;
+     * creatorId es el accountId de quien lo creó, si se pidió el campo creator y lo tiene (JR-101), o null.
      */
     record Issue(String key, String summary, String project, String statusId, String status, String assignee,
                  String customer, String priorityId, String priorityName, String created, String updated,
-                 IssueType type, String parent, String id) {
+                 IssueType type, String parent, String id, String creatorId) {
     }
 
     /** JR-81: un cambio de estado, con su fecha y los identificadores del estado de antes y del de después. */
@@ -91,6 +92,17 @@ final class Jira {
 
     /** JR-81: los cambios de estado de cada ticket por su identificador, por fecha; truncated si había más páginas. */
     record History(Map<String, List<Change>> changes, boolean truncated) {
+    }
+
+    /**
+     * JR-81, JR-103: un elemento del historial: su fecha, su campo (fieldId, o field si no lo tiene), el accountId de
+     * quien lo hizo (o null), los valores de antes y de después (from, to) y el nombre del de después (toString).
+     */
+    record FieldChange(Instant at, String field, String authorId, String from, String to, String toName) {
+    }
+
+    /** JR-81, JR-101: los elementos del historial de cada ticket por su identificador, por fecha. */
+    record FieldHistory(Map<String, List<FieldChange>> changes, boolean truncated) {
     }
 
     /** JR-23: truncated si Jira tiene más de los devueltos. */
@@ -111,6 +123,13 @@ final class Jira {
     String myself(JiraConfig config) throws InterruptedException {
         JsonNode me = ok(call(config, "GET", uri(config, "/myself"), null));
         return me.path("displayName").asText(config.email());
+    }
+
+    /** JR-101: el accountId de la cuenta del token, o null si Jira no lo da. */
+    String accountId(JiraConfig config) throws InterruptedException {
+        JsonNode me = ok(call(config, "GET", uri(config, "/myself"), null));
+        String id = me.path("accountId").asText("");
+        return id.isBlank() ? null : id;
     }
 
     /** JR-08: los campos personalizados con un identificador válido, por nombre y después por identificador. */
@@ -203,11 +222,17 @@ final class Jira {
 
     /** JR-21, JR-23: los tickets del JQL siguiendo nextPageToken, hasta max, con el campo del cliente si lo hay. */
     Search search(JiraConfig config, String jql, int max) throws InterruptedException {
+        return search(config, jql, max, List.of());
+    }
+
+    /** JR-101: como {@link #search(JiraConfig, String, int)}, pidiendo además los campos extra, como creator. */
+    Search search(JiraConfig config, String jql, int max, List<String> extra) throws InterruptedException {
         String customerField = config.customerField();
         List<String> fields = new ArrayList<>(FIELDS);
         if (customerField != null) {
             fields.add(customerField);
         }
+        fields.addAll(extra);
         List<Issue> out = new ArrayList<>();
         String token = null;
         while (true) {
@@ -242,16 +267,29 @@ final class Jira {
      * nextPageToken hasta 100 páginas. Los de cada ticket, por su fecha; a igual fecha, en el orden de Jira.
      */
     History statusChanges(JiraConfig config, List<String> ids) throws InterruptedException {
+        FieldHistory history = changes(config, ids, List.of("status"));
         Map<String, List<Change>> out = new HashMap<>();
+        history.changes().forEach((id, list) -> out.put(id, list.stream()
+                .map(c -> new Change(c.at(), c.from(), c.to())).toList()));
+        return new History(out, history.truncated());
+    }
+
+    /**
+     * JR-81, JR-101: los elementos del historial de los campos fieldIds de los tickets, por su identificador numérico
+     * (como mucho 1000), siguiendo nextPageToken hasta 100 páginas. Los de cada ticket, por su fecha; a igual fecha,
+     * en el orden de Jira. Los de otros campos o con una fecha que no se entiende no se devuelven.
+     */
+    FieldHistory changes(JiraConfig config, List<String> ids, List<String> fieldIds) throws InterruptedException {
+        Map<String, List<FieldChange>> out = new HashMap<>();
         if (ids.isEmpty()) {
-            return new History(out, false);
+            return new FieldHistory(out, false);
         }
         Set<String> asked = new HashSet<>(ids);
         String token = null;
         for (int page = 0; page < MAX_CHANGE_PAGES; page++) {
             ObjectNode body = JSON.createObjectNode();
             body.putPOJO("issueIdsOrKeys", ids);
-            body.putArray("fieldIds").add("status");
+            body.putPOJO("fieldIds", fieldIds);
             body.put("maxResults", CHANGE_PAGE);
             if (token != null) {
                 body.put("nextPageToken", token);
@@ -267,23 +305,25 @@ final class Jira {
                     if (at == null) {
                         continue;
                     }
+                    String author = history.path("author").path("accountId").asText("");
                     for (JsonNode item : history.path("items")) {
                         String field = item.hasNonNull("fieldId") ? item.path("fieldId").asText() : item.path("field").asText("");
-                        if (field.equals("status")) {
-                            out.computeIfAbsent(issueId, k -> new ArrayList<>())
-                                    .add(new Change(at, item.path("from").asText(null), item.path("to").asText(null)));
+                        if (fieldIds.contains(field)) {
+                            out.computeIfAbsent(issueId, k -> new ArrayList<>()).add(new FieldChange(at, field,
+                                    author.isBlank() ? null : author, item.path("from").asText(null),
+                                    item.path("to").asText(null), item.path("toString").asText(null)));
                         }
                     }
                 }
             }
             token = reply.path("nextPageToken").asText(null);
             if (token == null || token.isEmpty()) {
-                out.values().forEach(list -> list.sort(Comparator.comparing(Change::at)));
-                return new History(out, false);
+                out.values().forEach(list -> list.sort(Comparator.comparing(FieldChange::at)));
+                return new FieldHistory(out, false);
             }
         }
-        out.values().forEach(list -> list.sort(Comparator.comparing(Change::at)));
-        return new History(out, true);
+        out.values().forEach(list -> list.sort(Comparator.comparing(FieldChange::at)));
+        return new FieldHistory(out, true);
     }
 
     /**
@@ -336,6 +376,14 @@ final class Jira {
         }
     }
 
+    /** JR-101: los max comentarios más recientes del ticket, tal como los da Jira, del más reciente al más antiguo. */
+    List<JsonNode> latestComments(JiraConfig config, String key, int max) throws InterruptedException {
+        String q = "orderBy=-created&maxResults=" + max;
+        List<JsonNode> out = new ArrayList<>();
+        ok(call(config, "GET", uri(config, "/issue/" + enc(key) + "/comment?" + q), null)).path("comments").forEach(out::add);
+        return out;
+    }
+
     /** JR-62: los comentarios más recientes, hasta 200. */
     Comments comments(JiraConfig config, String key) throws InterruptedException {
         List<JsonNode> out = new ArrayList<>();
@@ -381,7 +429,8 @@ final class Jira {
                 hasPriority ? priority.path("name").asText(priority.path("id").asText()) : null,
                 f.path("created").asText(null), f.path("updated").asText(null), issueType,
                 IssueDetail.ISSUE_KEY.matcher(parent).matches() ? parent : null,
-                Board.STATUS_ID.matcher(issue.path("id").asText("")).matches() ? issue.path("id").asText() : null);
+                Board.STATUS_ID.matcher(issue.path("id").asText("")).matches() ? issue.path("id").asText() : null,
+                f.path("creator").path("accountId").asText(null));
     }
 
     /** JR-28: el texto del valor del campo del cliente, según su tipo en Jira, o null. */

@@ -17,10 +17,11 @@ import java.util.regex.Pattern;
 /**
  * JR-14: un tablero, con sus proyectos y sus columnas en orden. Cada columna tiene pares proyecto-estado por
  * identificador, con el nombre que vio la interfaz para mostrarlo si Jira deja de tenerlo (JR-15) y su color (JR-18).
- * El tablero tiene además sus prioridades con su color (JR-17) y si agrupa los hijos en su padre (JR-39).
+ * El tablero tiene además sus prioridades con su color (JR-17), si agrupa los hijos en su padre (JR-39) y si avisa de
+ * los cambios de sus tickets (JR-100).
  */
 record Board(long id, String name, List<String> projects, List<Column> columns, List<Priority> priorities,
-             boolean groupChildren) {
+             boolean groupChildren, boolean watchChanges) {
 
     /** Un estado de un proyecto, por su identificador, con su color de la paleta. */
     record StatusRef(String project, String id, String name, String color) {
@@ -162,7 +163,8 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
             throw invalid("columns", "La columna final no puede ser la de inicio");
         }
         return new Board(id, name, List.copyOf(projects), List.copyOf(columns), priorities(body.get("priorities")),
-                groupChildren(body.get("groupChildren")));
+                flag(body.get("groupChildren"), "groupChildren", "«Agrupar los hijos en su padre»"),
+                flag(body.get("watchChanges"), "watchChanges", "«Avisar de cambios»"));
     }
 
     /** JR-14: si la columna es la de inicio; si falta o es null, no (tableros guardados antes de JR-80). */
@@ -176,13 +178,16 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
         return node.asBoolean();
     }
 
-    /** JR-14, JR-39: si agrupa los hijos en su padre; si falta o es null, no (tableros guardados antes de JR-39). */
-    private static boolean groupChildren(JsonNode node) {
+    /**
+     * JR-14: una opción del tablero, como groupChildren (JR-39) o watchChanges (JR-100); si falta o es null, no
+     * (tableros guardados antes de esos requisitos).
+     */
+    private static boolean flag(JsonNode node, String field, String label) {
         if (node == null || node.isNull()) {
             return false;
         }
         if (!node.isBoolean()) {
-            throw invalid("groupChildren", "«Agrupar los hijos en su padre» debe ser verdadero o falso");
+            throw invalid(field, label + " debe ser verdadero o falso");
         }
         return node.asBoolean();
     }
@@ -243,7 +248,7 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
         return new ApiError(400, "invalid_board", message, Map.of("field", field));
     }
 
-    /** Lo que se guarda en definition: proyectos, columnas (con la de inicio), prioridades y si agrupa los hijos. */
+    /** Lo que se guarda en definition: proyectos, columnas (con la de inicio), prioridades, si agrupa los hijos y si avisa. */
     Map<String, Object> definition() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("projects", projects);
@@ -258,6 +263,7 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
         out.put("priorities", priorities.stream()
                 .map(p -> Map.of("id", p.id(), "name", p.name(), "color", p.color())).toList());
         out.put("groupChildren", groupChildren);
+        out.put("watchChanges", watchChanges);
         return out;
     }
 

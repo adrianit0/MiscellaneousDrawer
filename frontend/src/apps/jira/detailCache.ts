@@ -13,11 +13,16 @@ export interface DetailCache {
    * actualización (`boardUpdated`) que no se ha consultado todavía.
    */
   needs(key: string, boardUpdated: string | null): boolean;
+  /** JR-75: si lo guardado se consultó hace más de 5 minutos; al abrir el ticket, se vuelve a consultar. */
+  stale(key: string): boolean;
   loading(key: string): boolean;
   error(key: string): string | null;
   /** Consulta el ticket; `boardUpdated` es la fecha con la que lo muestra el tablero, si lo muestra. */
   load(key: string, boardUpdated?: string | null): void;
 }
+
+/** JR-75: lo consultado hace más de 5 minutos, el intervalo de los avisos (JR-100), se vuelve a consultar al abrirlo. */
+export const STALE_MS = 5 * 60 * 1000;
 
 export function useDetailCache(api: AppApi): DetailCache {
   const [entries, setEntries] = useState<Record<string, IssueDetail>>({});
@@ -69,6 +74,12 @@ export function useDetailCache(api: AppApi): DetailCache {
         const data = entries[key];
         if (!data) return true;
         return boardUpdated !== null && data.updated !== boardUpdated && askedFor[key] !== boardUpdated;
+      },
+      stale: (key) => {
+        const data = entries[key];
+        if (!data || pending[key]) return false;
+        const at = Date.parse(data.fetchedAt);
+        return Number.isNaN(at) || Date.now() - at > STALE_MS;
       },
       loading: (key) => key in pending,
       error: (key) => errors[key] ?? null,

@@ -25,12 +25,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
- * «Tableros Jira» (JR-01 a JR-96, ADR-0027 a ADR-0031, ADR-0033 a ADR-0035 y ADR-0041): tableros propios sobre varios
- * proyectos de Jira Cloud, con las columnas y los estados que elige el usuario, el detalle de cada ticket y las métricas
- * de flujo de cada tablero. Solo lee de Jira (JR-24). Sabe qué tickets
- * son ya tareas de «Gestask» por los mensajes que esta le envía (JR-50).
+ * «Tableros Jira» (JR-01 a JR-110, ADR-0027 a ADR-0031, ADR-0033 a ADR-0035, ADR-0041 y ADR-0042): tableros propios
+ * sobre varios proyectos de Jira Cloud, con las columnas y los estados que elige el usuario, el detalle de cada ticket y
+ * las métricas de flujo de cada tablero; avisa de los cambios de los tableros marcados ({@link ChangeWatcher}). Solo lee
+ * de Jira (JR-24). Sabe qué tickets son ya tareas de «Gestask» por los mensajes que esta le envía (JR-50).
  */
 public final class JiraApp implements MiniApp {
 
@@ -41,15 +44,45 @@ public final class JiraApp implements MiniApp {
     private static final Logger log = LoggerFactory.getLogger(JiraApp.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** JR-100: la propiedad de sistema que cambia el intervalo de los avisos, solo para las pruebas manuales. */
+    static final String INTERVAL_PROPERTY = "cajonsastre.jira.changesSeconds";
+
     private final Transport transport;
+    /** JR-100: cada cuánto se comprueban los cambios; null, nunca (las pruebas llaman a check()). */
+    private final Duration interval;
+    private volatile ChangeWatcher watcher;
+    private ScheduledExecutorService scheduler;
 
     public JiraApp() {
-        this(new HttpTransport());
+        this(new HttpTransport(), interval(System.getProperty(INTERVAL_PROPERTY)));
     }
 
-    /** Para las pruebas: Jira simulado. */
+    /** Para las pruebas: Jira simulado y sin hilo de avisos. */
     JiraApp(Transport transport) {
+        this(transport, null);
+    }
+
+    JiraApp(Transport transport, Duration interval) {
         this.transport = transport;
+        this.interval = interval;
+    }
+
+    /** JR-100: de 1 a 3600 segundos con la propiedad; si falta o no vale, 5 minutos. */
+    static Duration interval(String seconds) {
+        try {
+            long n = Long.parseLong(seconds == null ? "" : seconds.strip());
+            if (n >= 1 && n <= 3600) {
+                return Duration.ofSeconds(n);
+            }
+        } catch (NumberFormatException e) {
+            // Sin propiedad o con otro valor: el intervalo de JR-100.
+        }
+        return ChangeWatcher.INTERVAL;
+    }
+
+    /** Para las pruebas: los avisos de cambios, ya arrancados. */
+    ChangeWatcher watcher() {
+        return watcher;
     }
 
     @Override
@@ -180,6 +213,27 @@ public final class JiraApp implements MiniApp {
             log.info("Detalle de ticket consultado: {} comentarios", comments.comments().size());
             ctx.json(IssueDetail.view(issue, comments, clock.instant()));
         });
+
+        // JR-100: un hilo propio; cada vuelta empieza un intervalo después de terminar la anterior.
+        watcher = new ChangeWatcher(jira, configs, boards, context.notifications(), clock);
+        if (interval != null) {
+            scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "jira-changes");
+                t.setDaemon(true);
+                return t;
+            });
+            ChangeWatcher w = watcher;
+            scheduler.scheduleWithFixedDelay(w::run, ChangeWatcher.FIRST_DELAY.toMillis(), interval.toMillis(),
+                    TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** P-10, JR-100: para el hilo de los avisos. */
+    @Override
+    public void stop() {
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
     }
 
     /** JR-20: los estados del tablero que Jira ya no tiene, por par y como se devuelven. */
@@ -211,12 +265,7 @@ public final class JiraApp implements MiniApp {
     /** JR-20 a JR-23, JR-25 */
     static Map<String, Object> issues(Jira jira, JiraConfig config, Board board, Clock clock) throws InterruptedException {
         Missing found = missing(jira, config, board);
-        Set<String> missingPairs = found.pairs();
-
-        String jql = IssueQuery.jql(board, s -> !missingPairs.contains(s.pair()));
-        Jira.Search search = jql == null
-                ? new Jira.Search(List.of(), false)
-                : jira.search(config, jql, IssueQuery.MAX_ISSUES);
+        Jira.Search search = search(jira, config, board, found.pairs(), List.of());
         Map<Board.Column, List<Jira.Issue>> placed = IssueQuery.place(board, search.issues());
 
         List<Map<String, Object>> columns = new ArrayList<>();
@@ -238,6 +287,20 @@ public final class JiraApp implements MiniApp {
         out.put("truncated", search.truncated());
         out.put("missingStatuses", found.list());
         return out;
+    }
+
+    /** JR-20, JR-21, JR-101: los tickets del tablero, después de pedir los estados de sus proyectos. */
+    static Jira.Search search(Jira jira, JiraConfig config, Board board, List<String> extra) throws InterruptedException {
+        return search(jira, config, board, missing(jira, config, board).pairs(), extra);
+    }
+
+    /** JR-21: los tickets del tablero sin los estados que Jira ya no tiene; sin estados, ninguno y sin consultar. */
+    private static Jira.Search search(Jira jira, JiraConfig config, Board board, Set<String> missingPairs,
+                                      List<String> extra) throws InterruptedException {
+        String jql = IssueQuery.jql(board, s -> !missingPairs.contains(s.pair()));
+        return jql == null
+                ? new Jira.Search(List.of(), false)
+                : jira.search(config, jql, IssueQuery.MAX_ISSUES, extra);
     }
 
     /** JR-80: los periodos que se pueden pedir, en semanas. */

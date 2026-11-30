@@ -33,6 +33,8 @@ final class FakeJira implements Transport {
     static final String EMAIL = "persona@example.test";
     static final String TOKEN = "token-inventado-0123456789";
     static final Instant NOW = Instant.parse("2026-11-23T10:00:00Z");
+    /** JR-101: el accountId de la cuenta del token. */
+    static final String ME = "cuenta-del-usuario";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern CLAUSE = Pattern.compile("\\(project = \"([A-Z0-9_]+)\" AND \\((.*?)\\)\\)(?= OR \\(project| ORDER BY)");
     private static final Pattern CLOSED = Pattern.compile("\\(status in \\(([^)]*)\\) AND updated >= -(\\d+)d\\)");
@@ -98,6 +100,8 @@ final class FakeJira implements Transport {
     final Map<String, String> issueCreated = new HashMap<>();
     /** JR-81: los cambios de estado de cada ticket, por su clave, como los da bulkfetch (del más antiguo al más reciente). */
     final Map<String, List<ObjectNode>> histories = new HashMap<>();
+    /** JR-101: el accountId de quien creó cada ticket, por su clave; el que no está no lo da. */
+    final Map<String, String> issueCreator = new HashMap<>();
     /** JR-81: cuántos cambios da bulkfetch por página, como mucho; null, los que pida maxResults. */
     volatile Integer changePage;
     volatile boolean offline;
@@ -154,6 +158,52 @@ final class FakeJira implements Transport {
         return h;
     }
 
+    /**
+     * JR-101: un cambio del campo field (status o assignee) del ticket en at, hecho por authorId (null: sin
+     * accountId), como lo da bulkfetch.
+     */
+    ObjectNode change(String key, Instant at, String authorId, String field, String to, String toName) {
+        List<ObjectNode> list = histories.computeIfAbsent(key, k -> new ArrayList<>());
+        ObjectNode h = JSON.createObjectNode().put("id", String.valueOf(50_000 + list.size()));
+        h.put("created", java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ")
+                .format(at.atOffset(java.time.ZoneOffset.UTC)));
+        ObjectNode author = h.putObject("author").put("displayName", "Otra Persona");
+        if (authorId != null) {
+            author.put("accountId", authorId);
+        }
+        ObjectNode item = h.putArray("items").addObject().put("field", field).put("fieldtype", "jira").put("fieldId", field)
+                .putNull("from").putNull("fromString");
+        if (to == null) {
+            item.putNull("to").putNull("toString");
+        } else {
+            item.put("to", to).put("toString", toName);
+        }
+        list.add(h);
+        return h;
+    }
+
+    /** JR-101: un comentario del ticket, hecho por authorId en at, al final de los suyos. */
+    void comment(String key, String authorId, String authorName, Instant at) {
+        List<ObjectNode> list = comments.computeIfAbsent(key, k -> new ArrayList<>());
+        ObjectNode c = JSON.createObjectNode().put("id", String.valueOf(70_000 + list.size()))
+                .put("created", at.toString()).put("updated", at.toString());
+        c.putObject("author").put("accountId", authorId).put("displayName", authorName);
+        c.putObject("body").put("type", "doc").put("version", 1).putArray("content");
+        list.add(c);
+    }
+
+    /** Sustituye el ticket en su sitio, así conserva su identificador (JR-81). */
+    void update(String key, String statusId, String assignee, Instant updated) {
+        for (int i = 0; i < issues.size(); i++) {
+            Issue old = issues.get(i);
+            if (old.key().equals(key)) {
+                issues.set(i, new Issue(key, old.project(), statusId, old.summary(), assignee, updated));
+                return;
+            }
+        }
+        throw new IllegalArgumentException(key);
+    }
+
     List<Request> bulkfetches() {
         return requests.stream().filter(r -> r.uri().getPath().endsWith("/changelog/bulkfetch")).toList();
     }
@@ -183,7 +233,7 @@ final class FakeJira implements Transport {
         }
         String tail = path.substring("/rest/api/3".length());
         if (method.equals("GET") && tail.equals("/myself")) {
-            return ok(JSON.createObjectNode().put("displayName", "Persona Inventada"));
+            return ok(JSON.createObjectNode().put("accountId", ME).put("displayName", "Persona Inventada"));
         }
         if (method.equals("GET") && tail.equals("/field")) {
             return ok(fields);
@@ -272,7 +322,7 @@ final class FakeJira implements Transport {
 
     /** JR-62: los comentarios por páginas, del más reciente al más antiguo con orderBy=-created. */
     private Reply commentPage(String key, Map<String, String> query) {
-        if (!details.containsKey(key)) {
+        if (!details.containsKey(key) && issues.stream().noneMatch(i -> i.key().equals(key))) {
             return new Reply(404, "{\"errorMessages\":[\"Issue does not exist\"]}");
         }
         List<ObjectNode> all = new ArrayList<>(comments.getOrDefault(key, List.of()));
@@ -357,6 +407,17 @@ final class FakeJira implements Transport {
             // JR-20: creado diez días antes de su última actualización, salvo que la prueba diga otra cosa.
             f.put("created", issueCreated.getOrDefault(i.key(), i.updated().minus(Duration.ofDays(10)).toString()));
             f.put("updated", i.updated().toString());
+            // JR-101: quien lo creó, solo si se pide.
+            for (JsonNode requested : body.path("fields")) {
+                if (requested.asText().equals("creator")) {
+                    String creator = issueCreator.get(i.key());
+                    if (creator == null) {
+                        f.putNull("creator");
+                    } else {
+                        f.putObject("creator").put("accountId", creator).put("displayName", "Creador");
+                    }
+                }
+            }
         }
         boolean last = start + max >= matching.size();
         page.put("isLast", last);
@@ -380,6 +441,11 @@ final class FakeJira implements Transport {
             String key = issues.stream().map(Issue::key).filter(k -> idOf(k).equals(id.asText())).findFirst().orElse(null);
             if (key != null) {
                 for (int i = 0; i < histories.getOrDefault(key, List.of()).size(); i++) {
+                    // Como Jira: solo los cambios de los campos pedidos.
+                    String field = histories.get(key).get(i).path("items").path(0).path("fieldId").asText();
+                    if (body.has("fieldIds") && !fieldIdsOf(body).contains(field)) {
+                        continue;
+                    }
                     all.add(new String[]{key, String.valueOf(i)});
                 }
             }
@@ -405,6 +471,12 @@ final class FakeJira implements Transport {
             page.putNull("nextPageToken");
         }
         return ok(page);
+    }
+
+    private static List<String> fieldIdsOf(JsonNode body) {
+        List<String> out = new ArrayList<>();
+        body.path("fieldIds").forEach(f -> out.add(f.asText()));
+        return out;
     }
 
     private String statusName(String project, String id) {

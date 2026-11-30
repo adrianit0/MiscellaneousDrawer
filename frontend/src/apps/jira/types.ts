@@ -125,6 +125,8 @@ export interface Board {
   priorities: Priority[];
   /** JR-14, JR-39: si oculta los tickets cuyo padre se ve. */
   groupChildren: boolean;
+  /** JR-14, JR-100: si el servidor avisa de los cambios de sus tickets; falta en los guardados antes de JR-100. */
+  watchChanges?: boolean;
 }
 
 /** Un tablero en el editor: sin identificador si es nuevo. */
@@ -323,6 +325,7 @@ export function toBody(draft: Draft): Omit<Board, 'id'> {
     columns: draft.columns.map((c) => ({ name: c.name.trim(), statuses: c.statuses, start: c.start ?? false })),
     priorities: draft.priorities,
     groupChildren: draft.groupChildren,
+    watchChanges: draft.watchChanges ?? false,
   };
 }
 
@@ -337,6 +340,7 @@ export const emptyDraft = (): Draft => ({
   ],
   priorities: [],
   groupChildren: false,
+  watchChanges: false,
 });
 
 /** JR-45: las iniciales de una persona: la primera letra de sus dos primeras palabras, o sus dos primeras letras. */

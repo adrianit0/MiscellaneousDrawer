@@ -50,7 +50,7 @@ final class Boards {
             requireUniqueName(m, board.name(), 0);
             m.insert(board.name(), definition, clock.instant().toString());
             return new Board(m.lastId(), board.name(), board.projects(), board.columns(), board.priorities(),
-                    board.groupChildren());
+                    board.groupChildren(), board.watchChanges());
         });
     }
 

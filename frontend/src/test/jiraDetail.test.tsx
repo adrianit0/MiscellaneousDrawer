@@ -183,8 +183,17 @@ async function openCard() {
   return panel('PA-7');
 }
 
+/** JR-75: la hora de la interfaz; al principio, un minuto después de la consulta de los detalles de prueba. */
+let now = Date.parse('2026-11-23T10:01:00Z');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 beforeEach(() => {
   resetShell();
+  now = Date.parse('2026-11-23T10:01:00Z');
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
   details = { 'PA-7': detailOf('PA-7'), 'PA-8': detailOf('PA-8', { subtasks: [], parent: brief('PA-7', 'Pantalla de alta') }), 'PB-99': detailOf('PB-99') };
   issues = boardIssues();
   failNext = false;
@@ -580,6 +589,32 @@ describe('JR-75 caché del detalle', () => {
     await waitFor(() => expect(detailCalls()).toHaveLength(3));
     await act(async () => {});
     expect(detailCalls()).toHaveLength(3);
+  });
+
+  it('JR-75 JR-104: al abrir un ticket consultado hace más de 5 minutos, se vuelve a consultar una vez', async () => {
+    await openCard();
+    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+
+    // A los 5 minutos justos, todavía no.
+    now = Date.parse('2026-11-23T10:05:00Z');
+    fireEvent.click(screen.getByRole('listitem', { name: 'PA-7' }));
+    await screen.findByRole('heading', { name: 'Resumen de PA-7' });
+    await act(async () => {});
+    expect(detailCalls()).toHaveLength(1);
+    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+
+    // Pasados, como al abrirlo desde un aviso, se consulta otra vez y se ve lo nuevo.
+    now = Date.parse('2026-11-23T10:05:01Z');
+    details['PA-7'] = detailOf('PA-7', { summary: 'Cambiado en Jira', fetchedAt: '2026-11-23T10:05:01Z' });
+    fireEvent.click(screen.getByRole('listitem', { name: 'PA-7' }));
+    expect(await screen.findByRole('heading', { name: 'Cambiado en Jira' })).toBeTruthy();
+    expect(detailCalls()).toHaveLength(2);
+
+    // Con el panel abierto no se repite aunque pase el tiempo.
+    now = Date.parse('2026-11-23T10:20:00Z');
+    fireEvent.click(within(panel('PA-7')).getByRole('heading', { name: 'Cambiado en Jira' }));
+    await act(async () => {});
+    expect(detailCalls()).toHaveLength(2);
   });
 
   it('JR-75: un error se muestra en el panel con «Reintentar»', async () => {

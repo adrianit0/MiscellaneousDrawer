@@ -1121,6 +1121,34 @@ describe('JR-39 agrupar los hijos en su padre', () => {
     await screen.findByRole('form', { name: 'Editar Equipo' });
     expect((screen.getByRole('checkbox', { name: 'Agrupar los hijos en su padre' }) as HTMLInputElement).checked).toBe(true);
   });
+
+  it('JR-110 JR-14: «Avisar de cambios», desmarcada en un tablero nuevo y en uno guardado antes, se guarda y se vuelve a ver', async () => {
+    render(<Harness start="/boards/new" />);
+    await screen.findByRole('form', { name: 'Nuevo tablero' });
+    expect((screen.getByRole('checkbox', { name: 'Avisar de cambios' }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/cada 5 minutos se comprueba si alguien que no eres tú creó un ticket/)).toBeTruthy();
+    cleanup();
+
+    // El tablero de prueba no trae watchChanges, como uno guardado antes de JR-100: sin cambios por abrirlo.
+    render(<Harness start="/boards/1" />);
+    await screen.findByRole('form', { name: 'Editar Equipo' });
+    const box = screen.getByRole('checkbox', { name: 'Avisar de cambios' }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.queryByText('Hay cambios sin guardar.')).toBeNull();
+    fireEvent.click(box);
+    expect(screen.getByText('Hay cambios sin guardar.')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(button('Guardar'));
+    });
+    const [put] = server.callsTo('PUT', `${BASE}/boards/1`);
+    expect((put.body as Board).watchChanges).toBe(true);
+    expect(backend.boards[0].watchChanges).toBe(true);
+    cleanup();
+
+    render(<Harness start="/boards/1" />);
+    await screen.findByRole('form', { name: 'Editar Equipo' });
+    expect((screen.getByRole('checkbox', { name: 'Avisar de cambios' }) as HTMLInputElement).checked).toBe(true);
+  });
 });
 
 describe('JR-44 estados de carga y error', () => {
@@ -1199,6 +1227,7 @@ describe('JR-32 a JR-36 configurar tableros', () => {
       ],
       priorities: [],
       groupChildren: false,
+      watchChanges: false,
     });
     expect(currentPath()).toBe('/boards');
     expect(notices).toContain('Tablero «Nuevo» guardado.');
@@ -1268,6 +1297,7 @@ describe('JR-32 a JR-36 configurar tableros', () => {
         { id: '4', name: 'Trivial', color: 'gold' },
       ],
       groupChildren: false,
+      watchChanges: false,
     });
   });
 

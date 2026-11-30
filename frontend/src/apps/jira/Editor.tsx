@@ -575,6 +575,27 @@ function Editor({ initial, leave, onDirtyChange, onSaved }: EditorProps) {
         </p>
       </fieldset>
 
+      {/* JR-110 */}
+      <fieldset>
+        <legend>Avisos</legend>
+        <label className={styles.inline}>
+          <input
+            type="checkbox"
+            checked={draft.watchChanges ?? false}
+            onChange={(e) => {
+              const watchChanges = e.target.checked;
+              update((d) => ({ ...d, watchChanges }));
+            }}
+          />
+          Avisar de cambios
+        </label>
+        <p className={styles.muted}>
+          Mientras la aplicación está en marcha, cada 5 minutos se comprueba si alguien que no eres tú creó un ticket de este
+          tablero, le cambió el estado o el asignado, o lo comentó. Cada cambio llega como una notificación que abre el
+          detalle del ticket.
+        </p>
+      </fieldset>
+
       {/* JR-37 */}
       <fieldset>
         <legend>Prioridades</legend>

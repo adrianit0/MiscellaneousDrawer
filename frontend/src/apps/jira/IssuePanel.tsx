@@ -177,6 +177,12 @@ export function IssuePanel({ issueKey, siteUrl, cache, boardUpdated, onOpen, onC
     if (needs) cache.load(issueKey, boardUpdated);
   }, [needs, issueKey, boardUpdated, cache]);
 
+  // JR-75: al abrir un ticket consultado hace más de 5 minutos, otra vez; así el que abre un aviso (JR-104) está al día.
+  useEffect(() => {
+    if (!cache.needs(issueKey, boardUpdated) && cache.stale(issueKey)) cache.load(issueKey, boardUpdated);
+    // Solo al abrir un ticket: la caché y la fecha del tablero no son dependencias.
+  }, [issueKey]);
+
   // JR-71: al abrirse, y al pasar a otro ticket, el foco va al panel.
   useEffect(() => {
     panel.current?.focus();
