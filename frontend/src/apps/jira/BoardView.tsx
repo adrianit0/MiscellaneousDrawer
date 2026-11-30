@@ -159,6 +159,55 @@ function Card({
   );
 }
 
+/** JR-40, JR-90: las pestañas de tableros, en «Tableros» y en «Métricas». */
+export function BoardTabs({ boards, chosen, onChoose }: { boards: Board[]; chosen: number; onChoose: (id: number) => void }) {
+  return (
+    <nav className={styles.strip} aria-label="Tableros">
+      {boards.map((b) => (
+        <button
+          key={b.id}
+          type="button"
+          className={styles.boardTab}
+          aria-current={b.id === chosen ? 'page' : undefined}
+          onClick={() => onChoose(b.id)}
+        >
+          {b.name}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** JR-48, JR-90: la línea de filtros guardados, en «Tableros» y en «Métricas». */
+export function FilterStrip({
+  filters,
+  active,
+  onChoose,
+}: {
+  filters: SavedFilter[];
+  active: SavedFilter | null;
+  onChoose: (id: number | null) => void;
+}) {
+  const { navigate } = useMiniApp();
+  return (
+    <div className={styles.strip} role="group" aria-label="Filtros guardados">
+      <button type="button" className={styles.filterChip} aria-pressed={active === null} onClick={() => onChoose(null)}>
+        Todos
+      </button>
+      {filters.map((f) => (
+        <button key={f.id} type="button" className={styles.filterChip} aria-pressed={active?.id === f.id} onClick={() => onChoose(f.id)}>
+          {f.name}
+        </button>
+      ))}
+      {filters.length === 0 && (
+        <button type="button" className={styles.link} onClick={() => navigate('/filters')}>
+          Crear un filtro
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** JR-40 a JR-48: las pestañas de tableros, la línea de filtros y el tablero elegido con sus columnas y sus filas. */
 export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, openKey, icons, entryBoard }: Props) {
   const { active, navigate, notify } = useMiniApp();
@@ -247,37 +296,8 @@ export function BoardView({ boards, siteUrl, cache, filters, gestask, detail, op
 
   return (
     <section className={styles.boardView} aria-label="Tablero">
-      {/* JR-40 */}
-      <nav className={styles.strip} aria-label="Tableros">
-        {boards.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            className={styles.boardTab}
-            aria-current={b.id === board.id ? 'page' : undefined}
-            onClick={() => setChosen(b.id)}
-          >
-            {b.name}
-          </button>
-        ))}
-      </nav>
-
-      {/* JR-48 */}
-      <div className={styles.strip} role="group" aria-label="Filtros guardados">
-        <button type="button" className={styles.filterChip} aria-pressed={filter === null} onClick={() => setActiveFilter(null)}>
-          Todos
-        </button>
-        {filters.map((f) => (
-          <button key={f.id} type="button" className={styles.filterChip} aria-pressed={filter?.id === f.id} onClick={() => setActiveFilter(f.id)}>
-            {f.name}
-          </button>
-        ))}
-        {filters.length === 0 && (
-          <button type="button" className={styles.link} onClick={() => navigate('/filters')}>
-            Crear un filtro
-          </button>
-        )}
-      </div>
+      <BoardTabs boards={boards} chosen={board.id} onChoose={setChosen} />
+      <FilterStrip filters={filters} active={filter} onChoose={setActiveFilter} />
 
       <div className={styles.toolbar}>
         <label className={styles.inline}>

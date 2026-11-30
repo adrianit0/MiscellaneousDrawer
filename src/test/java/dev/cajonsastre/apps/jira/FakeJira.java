@@ -94,6 +94,12 @@ final class FakeJira implements Transport {
     final Map<String, ObjectNode> details = new HashMap<>();
     /** JR-62: los comentarios de cada ticket, del más antiguo al más reciente. */
     final Map<String, List<ObjectNode>> comments = new HashMap<>();
+    /** JR-82: la fecha de creación de cada ticket, por su clave; el que no está se creó diez días antes de actualizarse. */
+    final Map<String, String> issueCreated = new HashMap<>();
+    /** JR-81: los cambios de estado de cada ticket, por su clave, como los da bulkfetch (del más antiguo al más reciente). */
+    final Map<String, List<ObjectNode>> histories = new HashMap<>();
+    /** JR-81: cuántos cambios da bulkfetch por página, como mucho; null, los que pida maxResults. */
+    volatile Integer changePage;
     volatile boolean offline;
     /** Si no es null, la respuesta a todas las llamadas. */
     volatile Reply forced;
@@ -116,6 +122,40 @@ final class FakeJira implements Transport {
         }
         issueTypes.put(id, t);
         return t;
+    }
+
+    /** JR-81: el identificador numérico de un ticket, el que da la búsqueda. */
+    String idOf(String key) {
+        for (int i = 0; i < issues.size(); i++) {
+            if (issues.get(i).key().equals(key)) {
+                return String.valueOf(10_000 + i);
+            }
+        }
+        return "0";
+    }
+
+    /** JR-81: un cambio de estado del ticket en at, con su fecha como texto ISO de Jira (+0000). */
+    ObjectNode change(String key, Instant at, String from, String to) {
+        String created = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ")
+                .format(at.atOffset(java.time.ZoneOffset.UTC));
+        return change(key, JSON.getNodeFactory().textNode(created), from, to);
+    }
+
+    /** JR-81: un cambio de estado con la fecha tal cual la dé Jira. */
+    ObjectNode change(String key, JsonNode created, String from, String to) {
+        List<ObjectNode> list = histories.computeIfAbsent(key, k -> new ArrayList<>());
+        ObjectNode h = JSON.createObjectNode().put("id", String.valueOf(50_000 + list.size()));
+        h.set("created", created);
+        h.putObject("author").put("displayName", "Persona Inventada");
+        ArrayNode items = h.putArray("items");
+        items.addObject().put("field", "status").put("fieldtype", "jira").put("fieldId", "status")
+                .put("from", from).put("fromString", "?").put("to", to).put("toString", "?");
+        list.add(h);
+        return h;
+    }
+
+    List<Request> bulkfetches() {
+        return requests.stream().filter(r -> r.uri().getPath().endsWith("/changelog/bulkfetch")).toList();
     }
 
     List<Request> searches() {
@@ -176,6 +216,9 @@ final class FakeJira implements Transport {
         }
         if (method.equals("POST") && tail.equals("/search/jql")) {
             return search(request.json());
+        }
+        if (method.equals("POST") && tail.equals("/changelog/bulkfetch")) {
+            return bulkfetch(request.json());
         }
         Matcher detail = Pattern.compile("/issue/([^/]+)").matcher(tail);
         if (method.equals("GET") && detail.matches()) {
@@ -277,7 +320,7 @@ final class FakeJira implements Transport {
         ObjectNode page = JSON.createObjectNode();
         ArrayNode list = page.putArray("issues");
         for (Issue i : matching.stream().skip(start).limit(max).toList()) {
-            ObjectNode n = list.addObject().put("id", "1").put("key", i.key());
+            ObjectNode n = list.addObject().put("id", idOf(i.key())).put("key", i.key());
             ObjectNode f = n.putObject("fields");
             f.put("summary", i.summary());
             f.putObject("project").put("key", i.project());
@@ -311,14 +354,55 @@ final class FakeJira implements Transport {
                 ObjectNode p = f.putObject("parent").put("id", "1" + Math.abs(parent.hashCode())).put("key", parent);
                 p.putObject("fields").put("summary", "Padre " + parent);
             }
-            // JR-20: creado diez días antes de su última actualización.
-            f.put("created", i.updated().minus(Duration.ofDays(10)).toString());
+            // JR-20: creado diez días antes de su última actualización, salvo que la prueba diga otra cosa.
+            f.put("created", issueCreated.getOrDefault(i.key(), i.updated().minus(Duration.ofDays(10)).toString()));
             f.put("updated", i.updated().toString());
         }
         boolean last = start + max >= matching.size();
         page.put("isLast", last);
         if (!last) {
             page.put("nextPageToken", String.valueOf(start + max));
+        }
+        return ok(page);
+    }
+
+    /**
+     * JR-81: los cambios de los tickets pedidos, del más antiguo al más reciente, por páginas de maxResults cambios (o
+     * de changePage si es menor), con un nextPageToken que es la posición del siguiente.
+     */
+    private Reply bulkfetch(JsonNode body) {
+        if (!body.path("issueIdsOrKeys").isArray() || body.path("issueIdsOrKeys").isEmpty()
+                || body.path("issueIdsOrKeys").size() > 1000) {
+            return new Reply(400, "{\"errorMessages\":[\"issueIdsOrKeys\"]}");
+        }
+        List<String[]> all = new ArrayList<>();
+        for (JsonNode id : body.path("issueIdsOrKeys")) {
+            String key = issues.stream().map(Issue::key).filter(k -> idOf(k).equals(id.asText())).findFirst().orElse(null);
+            if (key != null) {
+                for (int i = 0; i < histories.getOrDefault(key, List.of()).size(); i++) {
+                    all.add(new String[]{key, String.valueOf(i)});
+                }
+            }
+        }
+        int start = body.hasNonNull("nextPageToken") ? Integer.parseInt(body.get("nextPageToken").asText()) : 0;
+        int max = body.path("maxResults").asInt(1000);
+        if (changePage != null) {
+            max = Math.min(max, changePage);
+        }
+        ObjectNode page = JSON.createObjectNode();
+        ArrayNode logs = page.putArray("issueChangeLogs");
+        Map<String, ArrayNode> byKey = new LinkedHashMap<>();
+        for (String[] entry : all.stream().skip(start).limit(max).toList()) {
+            ArrayNode list = byKey.computeIfAbsent(entry[0], k -> {
+                ObjectNode log = logs.addObject().put("issueId", idOf(k));
+                return log.putArray("changeHistories");
+            });
+            list.add(histories.get(entry[0]).get(Integer.parseInt(entry[1])));
+        }
+        if (start + max < all.size()) {
+            page.put("nextPageToken", String.valueOf(start + max));
+        } else {
+            page.putNull("nextPageToken");
         }
         return ok(page);
     }

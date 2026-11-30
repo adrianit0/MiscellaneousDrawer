@@ -69,6 +69,29 @@ El usuario instaló la extensión y registró en su Jira: los selectores encontr
 - La extensión pasa a la versión 1.1.0: hay que descargarla otra vez, descomprimirla en la misma carpeta y pulsar «Actualizar» en `chrome://extensions`.
 - Pruebas: `worklogExtension.test.ts` pasa a 12 (la espera antes de guardar, el reintento que funciona, el que agota las 3 pulsaciones, el error previo y la ventana al frente). `./mvnw verify` en verde: 611 de backend (19 omitidas en Windows) y 536 de interfaz.
 
+### Registro masivo (ADR-0040)
+
+Pedido por el usuario durante el sprint, antes del commit.
+
+- **Especificación:** RT-17 a RT-19, RT-25, RT-46 y RT-47 nuevos; cambian RT-11 (`batchId` y `cancelled`), RT-13, RT-15, RT-40 y RT-42 («En cola» y «Cancelado»).
+- **Servidor:**
+  - Migración `V002__batches.sql`: tabla `batch` y columna `entry.batch_id`.
+  - `Entries.batch` lee el texto: líneas en blanco y con `#` ignoradas, fecha `d/mmm/aa` con el mes en español, errores con su número de línea, y nada se crea si hay alguno.
+  - `createBatch` y `stop`.
+  - `finishBatch` da la notificación única del lote; los registros de un lote no notifican uno a uno.
+  - El texto tiene como mucho 20 000 caracteres, para que quepa en el estado de la mini app (P-14).
+- **Interfaz:**
+  - `BatchSection.tsx`: el texto en `useAppState`, los errores por línea, el último lote con su recuento y «Parar lote», que vuelve a pedir la lista antes de confirmar para contar los que siguen en cola.
+  - `parts.tsx`: la tabla y la confirmación, compartidas con «Registrar».
+- **Pruebas:** `./mvnw verify` en verde: 618 de backend (19 omitidas en Windows) y 540 de interfaz.
+  - `WorklogAppTest` pasa a 28: el lote en orden, los errores por línea, los límites, de uno en uno con un error que no lo detiene, parar con uno en marcha, la notificación única y los desconocidos.
+  - `worklogApp.test.tsx` pasa a 19.
+- **Recorrido con la aplicación arrancada** (puerto 47912, datos aislados, extensión simulada con `curl`):
+  - Un texto con `AT-01` dijo «Línea 2: «Ticket» debe ser una clave de Jira…» y no creó nada.
+  - El texto bueno (comentario, línea en blanco, `#`) creó el lote 1 con 3 registros «En cola».
+  - La extensión registró el primero y tomó el segundo. «Parar lote» contó 1 en cola; el segundo terminó con error y el tercero quedó «Cancelado · Lote parado».
+  - Llegó una sola notificación, «Lote 1 terminado», con «1 registrados, 1 con error, 1 cancelados».
+
 ### Pendiente
 
 - Que el usuario pruebe la versión 1.1.0 en su Jira y confirme que los registros se guardan a la primera o al reintento, y que la fecha queda bien.

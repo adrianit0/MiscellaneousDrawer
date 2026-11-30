@@ -112,6 +112,8 @@ export interface Priority extends JiraPriority {
 export interface Column {
   name: string;
   statuses: StatusRef[];
+  /** JR-14: si es la columna de inicio, la primera de las de trabajo (JR-80). Sin él, no lo es. */
+  start?: boolean;
 }
 
 /** JR-13, JR-14 */
@@ -318,7 +320,7 @@ export function toBody(draft: Draft): Omit<Board, 'id'> {
   return {
     name: draft.name.trim(),
     projects: draft.projects,
-    columns: draft.columns.map((c) => ({ name: c.name.trim(), statuses: c.statuses })),
+    columns: draft.columns.map((c) => ({ name: c.name.trim(), statuses: c.statuses, start: c.start ?? false })),
     priorities: draft.priorities,
     groupChildren: draft.groupChildren,
   };
@@ -539,4 +541,42 @@ export function formatDateTime(iso: string | null): string {
 /** JR-73: la descarga de un adjunto en Jira, armada con el sitio y su identificador numérico. */
 export function attachmentUrl(siteUrl: string, id: string): string {
   return `${siteUrl}/rest/api/3/attachment/content/${encodeURIComponent(id)}`;
+}
+
+/** JR-80: los periodos de las métricas, en semanas. */
+export const PERIODS = [2, 4, 12] as const;
+export type Period = (typeof PERIODS)[number];
+export const DEFAULT_PERIOD: Period = 4;
+
+/** JR-84: un ticket de las métricas, con su historia por las columnas del tablero. */
+export interface FlowIssue {
+  key: string;
+  summary: string;
+  project: string;
+  status: string;
+  assignee: string | null;
+  priority: { id: string; name: string } | null;
+  created: string | null;
+  updated: string | null;
+  type: IssueType | null;
+  /** La posición de su columna actual. */
+  column: number;
+  doneAt: string | null;
+  startedAt: string | null;
+  enteredAt: string;
+  /** Milisegundos en cada columna, en el orden del tablero. */
+  timeInColumns: number[];
+  outsideColumns: number;
+}
+
+/** JR-84 */
+export interface BoardMetrics {
+  board: { id: number; name: string };
+  weeks: number;
+  from: string;
+  fetchedAt: string;
+  truncated: boolean;
+  columns: string[];
+  startColumn: number | null;
+  issues: FlowIssue[];
 }

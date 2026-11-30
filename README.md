@@ -137,7 +137,8 @@ Registra en Jira Cloud el tiempo dedicado a un ticket sin abrirlo a mano. Escrib
 
 - **Conexión**: la dirección de Jira Cloud (`https://<empresa>.atlassian.net`).
 - **Extensión**: «Descargar extensión» guarda un zip. Descomprímelo en una carpeta que no vayas a borrar, abre `chrome://extensions`, activa «Modo de desarrollador» y pulsa «Cargar descomprimida». El zip lleva la clave con la que la extensión se identifica ante Cajón de sastre: no lo compartas; «Generar otra clave» anula el anterior.
-- **Registrar**: cada registro aparece en la lista como pendiente, registrando, registrado o con error, y avisa en la campana al terminar. Nunca se repite solo: si la extensión no contesta en dos minutos queda «desconocido» y decides tú si lo vuelves a intentar.
+- **Registrar**: cada registro aparece en la lista como en cola, registrando, registrado, con error o cancelado, y avisa en la campana al terminar. Nunca se repite solo: si la extensión no contesta en dos minutos queda «desconocido» y decides tú si lo vuelves a intentar.
+- **Registro masivo**: pega una línea por registro, como `AT-1 2h 30m 03/nov/26 Comentario` (el comentario es opcional; las líneas en blanco y las que empiezan por `#` no cuentan). Si alguna línea está mal, dice cuál y no registra nada. Los registros esperan «En cola» y se hacen de uno en uno; «Parar lote» cancela los que siguen en cola y deja terminar el que está en marcha. Al acabar el lote llega una sola notificación con el recuento.
 - Desde el detalle de un ticket de «Tableros Jira», «Registrar trabajo» abre esta mini app con la clave puesta.
 - Si Jira cambia su página y la extensión no encuentra un botón, el registro queda con error y no se guarda nada a medias.
 

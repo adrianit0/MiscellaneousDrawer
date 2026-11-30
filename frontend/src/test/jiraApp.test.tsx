@@ -1192,10 +1192,10 @@ describe('JR-32 a JR-36 configurar tableros', () => {
       name: 'Nuevo',
       projects: ['PA', 'PB'],
       columns: [
-        { name: 'Por hacer', statuses: [ref('PA', '10001'), ref('PB', '20001')] },
-        { name: 'Testing', statuses: [ref('PA', '10003'), ref('PB', '10003')] },
-        { name: 'En curso', statuses: [] },
-        { name: 'Hecho', statuses: [ref('PB', '20005')] },
+        { name: 'Por hacer', statuses: [ref('PA', '10001'), ref('PB', '20001')], start: false },
+        { name: 'Testing', statuses: [ref('PA', '10003'), ref('PB', '10003')], start: false },
+        { name: 'En curso', statuses: [], start: false },
+        { name: 'Hecho', statuses: [ref('PB', '20005')], start: false },
       ],
       priorities: [],
       groupChildren: false,
@@ -1259,9 +1259,9 @@ describe('JR-32 a JR-36 configurar tableros', () => {
       name: 'Colores',
       projects: ['PA'],
       columns: [
-        { name: 'Por hacer', statuses: [ref('PA', '10001', 'red')] },
-        { name: 'En curso', statuses: [ref('PA', '10002', 'blue')] },
-        { name: 'Hecho', statuses: [] },
+        { name: 'Por hacer', statuses: [ref('PA', '10001', 'red')], start: false },
+        { name: 'En curso', statuses: [ref('PA', '10002', 'blue')], start: false },
+        { name: 'Hecho', statuses: [], start: false },
       ],
       priorities: [
         { id: '2', name: 'Crítica', color: 'violet' },

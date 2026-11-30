@@ -32,8 +32,22 @@ final class IssueQuery {
      */
     static String jql(Board board, Predicate<Board.StatusRef> exists) {
         List<Board.Column> columns = board.columns();
-        List<Board.Column> openColumns = columns.subList(0, columns.size() - 1);
-        Set<String> projects = columns.stream().flatMap(c -> c.statuses().stream()).filter(exists)
+        return jql(board, columns.subList(0, columns.size() - 1), RECENT_DAYS, exists);
+    }
+
+    /**
+     * JR-80: el JQL de las métricas: los estados de las columnas de trabajo y los de la columna final actualizados en
+     * los días del periodo; null si no hay nada que pedir.
+     */
+    static String metricsJql(Board board, int days, Predicate<Board.StatusRef> exists) {
+        return jql(board, board.workColumns(), days, exists);
+    }
+
+    /** JR-21, JR-80: por proyecto, sus estados de openColumns y los de la columna final actualizados en days días. */
+    private static String jql(Board board, List<Board.Column> openColumns, int days, Predicate<Board.StatusRef> exists) {
+        List<Board.Column> asked = new ArrayList<>(openColumns);
+        asked.add(board.last());
+        Set<String> projects = asked.stream().flatMap(c -> c.statuses().stream()).filter(exists)
                 .map(Board.StatusRef::project).collect(Collectors.toCollection(LinkedHashSet::new));
         if (projects.isEmpty()) {
             return null;
@@ -48,7 +62,7 @@ final class IssueQuery {
                 parts.add("status in (" + String.join(", ", open) + ")");
             }
             if (!closed.isEmpty()) {
-                parts.add("(status in (" + String.join(", ", closed) + ") AND updated >= -" + RECENT_DAYS + "d)");
+                parts.add("(status in (" + String.join(", ", closed) + ") AND updated >= -" + days + "d)");
             }
             clauses.add("(project = \"" + project + "\" AND (" + String.join(" OR ", parts) + "))");
         }

@@ -29,7 +29,8 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
         }
     }
 
-    record Column(String name, List<StatusRef> statuses) {
+    /** JR-14: start dice si es la columna de inicio, la primera de las de trabajo (JR-80). */
+    record Column(String name, List<StatusRef> statuses, boolean start) {
     }
 
     /** JR-17: una prioridad de Jira, por su identificador, con su color de la paleta. */
@@ -61,6 +62,22 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
     /** La columna final: la de los cerrados (JR-21). */
     Column last() {
         return columns.get(columns.size() - 1);
+    }
+
+    /** JR-14, JR-84: la posición de la columna de inicio, o -1 si el tablero no tiene. */
+    int startIndex() {
+        for (int i = 0; i < columns.size(); i++) {
+            if (columns.get(i).start()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** JR-80: las columnas de trabajo, de la de inicio a la anterior a la final; sin columna de inicio, ninguna. */
+    List<Column> workColumns() {
+        int start = startIndex();
+        return start < 0 ? List.of() : columns.subList(start, columns.size() - 1);
     }
 
     /**
@@ -135,10 +152,28 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
                 }
                 statuses.add(ref);
             }
-            columns.add(new Column(colName, List.copyOf(statuses)));
+            columns.add(new Column(colName, List.copyOf(statuses), start(col.get("start"))));
+        }
+        // JR-14: como mucho una columna de inicio, y nunca la final.
+        if (columns.stream().filter(Column::start).count() > 1) {
+            throw invalid("columns", "Solo una columna puede ser la de inicio");
+        }
+        if (columns.get(columns.size() - 1).start()) {
+            throw invalid("columns", "La columna final no puede ser la de inicio");
         }
         return new Board(id, name, List.copyOf(projects), List.copyOf(columns), priorities(body.get("priorities")),
                 groupChildren(body.get("groupChildren")));
+    }
+
+    /** JR-14: si la columna es la de inicio; si falta o es null, no (tableros guardados antes de JR-80). */
+    private static boolean start(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return false;
+        }
+        if (!node.isBoolean()) {
+            throw invalid("columns", "«Aquí empieza el trabajo» debe ser verdadero o falso");
+        }
+        return node.asBoolean();
     }
 
     /** JR-14, JR-39: si agrupa los hijos en su padre; si falta o es null, no (tableros guardados antes de JR-39). */
@@ -208,7 +243,7 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
         return new ApiError(400, "invalid_board", message, Map.of("field", field));
     }
 
-    /** Lo que se guarda en definition: proyectos, columnas, prioridades y si agrupa los hijos. */
+    /** Lo que se guarda en definition: proyectos, columnas (con la de inicio), prioridades y si agrupa los hijos. */
     Map<String, Object> definition() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("projects", projects);
@@ -217,6 +252,7 @@ record Board(long id, String name, List<String> projects, List<Column> columns, 
             col.put("name", c.name());
             col.put("statuses", c.statuses().stream()
                     .map(s -> Map.of("project", s.project(), "id", s.id(), "name", s.name(), "color", s.color())).toList());
+            col.put("start", c.start());
             return col;
         }).toList());
         out.put("priorities", priorities.stream()

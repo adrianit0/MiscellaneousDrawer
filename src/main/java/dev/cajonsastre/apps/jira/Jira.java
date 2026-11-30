@@ -10,8 +10,14 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Collator;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -20,9 +26,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * JR-05 a JR-11, JR-19, JR-21, JR-24, JR-28, JR-29, JR-60, JR-62: la API REST 3 de Jira Cloud. Solo estas llamadas,
- * todas de lectura: el usuario, los campos, los proyectos, los estados de un proyecto, las prioridades, la búsqueda de
- * tickets, el icono de un tipo y el detalle de un ticket con sus comentarios.
+ * JR-05 a JR-11, JR-19, JR-21, JR-24, JR-28, JR-29, JR-60, JR-62, JR-81: la API REST 3 de Jira Cloud. Solo estas
+ * llamadas, todas de lectura: el usuario, los campos, los proyectos, los estados de un proyecto, las prioridades, la
+ * búsqueda de tickets, el historial de estados, el icono de un tipo y el detalle de un ticket con sus comentarios.
  */
 final class Jira {
 
@@ -42,6 +48,11 @@ final class Jira {
     /** JR-62 */
     static final int COMMENT_PAGE = 100;
     static final int MAX_COMMENTS = 200;
+    /** JR-81 */
+    static final int CHANGE_PAGE = 1000;
+    static final int MAX_CHANGE_PAGES = 100;
+    /** JR-81: la fecha de Jira con la zona sin dos puntos, como +0100. */
+    private static final DateTimeFormatter COMPACT_OFFSET = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss[.SSS]Z");
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -67,11 +78,19 @@ final class Jira {
     /**
      * JR-20: customer es el texto del campo del cliente (JR-28) o null; priorityId y priorityName son null si el ticket
      * no tiene prioridad; created y updated, como los da Jira; type es null si no tiene un tipo válido; parent es la
-     * clave del padre si cumple JR-63, o null.
+     * clave del padre si cumple JR-63, o null; id es el identificador numérico de Jira (JR-81), o null si no lo es.
      */
     record Issue(String key, String summary, String project, String statusId, String status, String assignee,
                  String customer, String priorityId, String priorityName, String created, String updated,
-                 IssueType type, String parent) {
+                 IssueType type, String parent, String id) {
+    }
+
+    /** JR-81: un cambio de estado, con su fecha y los identificadores del estado de antes y del de después. */
+    record Change(Instant at, String from, String to) {
+    }
+
+    /** JR-81: los cambios de estado de cada ticket por su identificador, por fecha; truncated si había más páginas. */
+    record History(Map<String, List<Change>> changes, boolean truncated) {
     }
 
     /** JR-23: truncated si Jira tiene más de los devueltos. */
@@ -218,6 +237,86 @@ final class Jira {
         }
     }
 
+    /**
+     * JR-81: los cambios de estado de los tickets, por su identificador numérico (como mucho 1000), siguiendo
+     * nextPageToken hasta 100 páginas. Los de cada ticket, por su fecha; a igual fecha, en el orden de Jira.
+     */
+    History statusChanges(JiraConfig config, List<String> ids) throws InterruptedException {
+        Map<String, List<Change>> out = new HashMap<>();
+        if (ids.isEmpty()) {
+            return new History(out, false);
+        }
+        Set<String> asked = new HashSet<>(ids);
+        String token = null;
+        for (int page = 0; page < MAX_CHANGE_PAGES; page++) {
+            ObjectNode body = JSON.createObjectNode();
+            body.putPOJO("issueIdsOrKeys", ids);
+            body.putArray("fieldIds").add("status");
+            body.put("maxResults", CHANGE_PAGE);
+            if (token != null) {
+                body.put("nextPageToken", token);
+            }
+            JsonNode reply = ok(call(config, "POST", uri(config, "/changelog/bulkfetch"), body.toString()));
+            for (JsonNode log : reply.path("issueChangeLogs")) {
+                String issueId = log.path("issueId").asText("");
+                if (!asked.contains(issueId)) {
+                    continue;
+                }
+                for (JsonNode history : log.path("changeHistories")) {
+                    Instant at = instant(history.get("created"));
+                    if (at == null) {
+                        continue;
+                    }
+                    for (JsonNode item : history.path("items")) {
+                        String field = item.hasNonNull("fieldId") ? item.path("fieldId").asText() : item.path("field").asText("");
+                        if (field.equals("status")) {
+                            out.computeIfAbsent(issueId, k -> new ArrayList<>())
+                                    .add(new Change(at, item.path("from").asText(null), item.path("to").asText(null)));
+                        }
+                    }
+                }
+            }
+            token = reply.path("nextPageToken").asText(null);
+            if (token == null || token.isEmpty()) {
+                out.values().forEach(list -> list.sort(Comparator.comparing(Change::at)));
+                return new History(out, false);
+            }
+        }
+        out.values().forEach(list -> list.sort(Comparator.comparing(Change::at)));
+        return new History(out, true);
+    }
+
+    /**
+     * JR-81, JR-82: una fecha de Jira: un texto ISO 8601 con la zona como +01:00, +0100 o Z, o un número de segundos
+     * (menor que 10^11) o de milisegundos. null si no se entiende.
+     */
+    static Instant instant(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (value.isNumber()) {
+            long n = value.asLong();
+            return n < 100_000_000_000L ? Instant.ofEpochSecond(n) : Instant.ofEpochMilli(n);
+        }
+        return value.isTextual() ? instant(value.asText()) : null;
+    }
+
+    /** JR-82: una fecha de Jira en texto, o null si no se entiende. */
+    static Instant instant(String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(text).toInstant();
+        } catch (DateTimeException e) {
+            try {
+                return OffsetDateTime.parse(text, COMPACT_OFFSET).toInstant();
+            } catch (DateTimeException again) {
+                return null;
+            }
+        }
+    }
+
     /** JR-60: el ticket con los campos del detalle, tal como lo da Jira. La clave ya cumple JR-63. */
     JsonNode issue(JiraConfig config, String key) throws InterruptedException {
         return ok(call(config, "GET", uri(config, "/issue/" + enc(key) + "?fields=" + DETAIL_FIELDS), null));
@@ -281,7 +380,8 @@ final class Jira {
                 hasPriority ? priority.path("id").asText() : null,
                 hasPriority ? priority.path("name").asText(priority.path("id").asText()) : null,
                 f.path("created").asText(null), f.path("updated").asText(null), issueType,
-                IssueDetail.ISSUE_KEY.matcher(parent).matches() ? parent : null);
+                IssueDetail.ISSUE_KEY.matcher(parent).matches() ? parent : null,
+                Board.STATUS_ID.matcher(issue.path("id").asText("")).matches() ? issue.path("id").asText() : null);
     }
 
     /** JR-28: el texto del valor del campo del cliente, según su tipo en Jira, o null. */

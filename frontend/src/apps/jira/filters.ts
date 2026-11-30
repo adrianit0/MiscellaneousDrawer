@@ -77,8 +77,11 @@ function passesDates(criterion: Dates | null, iso: string | null, now: Date): bo
   return true;
 }
 
+/** JR-49, JR-91: lo que mira un filtro de un ticket, del tablero o de las métricas. */
+export type Filterable = Pick<Issue, 'status' | 'assignee' | 'created' | 'updated'> & { priority: { name: string } | null };
+
 /** JR-49: si el ticket cumple todos los criterios del filtro. */
-export function passes(issue: Issue, filter: Criteria, now: Date): boolean {
+export function passes(issue: Filterable, filter: Criteria, now: Date): boolean {
   return (
     passesValues(filter.statuses, issue.status) &&
     passesValues(filter.priorities, issue.priority?.name ?? null) &&

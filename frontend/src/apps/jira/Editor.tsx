@@ -251,7 +251,19 @@ function Editor({ initial, leave, onDirtyChange, onSaved }: EditorProps) {
     }
   };
 
-  const update = (change: (d: Draft) => Draft) => setDraft((d) => change(d));
+  /** JR-33: si la columna de inicio pasa a ser la final al reordenar o quitar columnas, se desmarca. */
+  const update = (change: (d: Draft) => Draft) =>
+    setDraft((d) => {
+      const next = change(d);
+      const last = next.columns.length - 1;
+      return next.columns[last]?.start
+        ? { ...next, columns: next.columns.map((c, i) => (i === last ? { ...c, start: false } : c)) }
+        : next;
+    });
+
+  /** JR-33: marcar una columna como la de inicio desmarca la que lo estaba. */
+  const setStart = (index: number, start: boolean) =>
+    update((d) => ({ ...d, columns: d.columns.map((c, i) => ({ ...c, start: i === index ? start : start ? false : c.start })) }));
 
   const addProject = (key: string) =>
     update((d) => (d.projects.includes(key) || d.projects.length >= MAX_PROJECTS ? d : { ...d, projects: [...d.projects, key] }));
@@ -416,6 +428,13 @@ function Editor({ initial, leave, onDirtyChange, onSaved }: EditorProps) {
                     onChange={(e) => setColumn(index, (c) => ({ ...c, name: e.target.value }))}
                   />
                   {index === last && <span className={styles.badge}>Cerrados · {RECENT_DAYS} días</span>}
+                  {/* JR-33 */}
+                  {index !== last && (
+                    <label className={styles.inline}>
+                      <input type="checkbox" checked={col.start ?? false} onChange={(e) => setStart(index, e.target.checked)} />
+                      Aquí empieza el trabajo
+                    </label>
+                  )}
                   <span className={styles.spacer} />
                   <button type="button" disabled={index === 0} onClick={() => move(index, -1)} aria-label={`Subir ${col.name || index + 1}`}>
                     Subir
@@ -491,6 +510,11 @@ function Editor({ initial, leave, onDirtyChange, onSaved }: EditorProps) {
             );
           })}
         </ol>
+        {/* JR-33 */}
+        <p className={styles.muted}>
+          La columna en la que empieza el trabajo y las siguientes, hasta la anterior a la de cerrados, son las de trabajo de
+          las métricas. Sin ella no se calculan el ciclo ni el envejecimiento.
+        </p>
         <div className={styles.actions}>
           <button
             type="button"

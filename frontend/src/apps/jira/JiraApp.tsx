@@ -7,14 +7,16 @@ import { useDetailCache } from './detailCache';
 import { BoardsSection } from './Editor';
 import type { SavedFilter } from './filters';
 import { FiltersSection } from './FiltersSection';
-import { useIssueCache } from './issueCache';
+import { useBoardCache, useIssueCache } from './issueCache';
+import { MetricsView } from './MetricsView';
 import { useTypeIcons } from './typeIcons';
 import styles from './jira.module.css';
-import { boardOfPath, errorMessage, ticketKey, ticketOfPath, type Board, type ConfigView } from './types';
+import { boardOfPath, errorMessage, ticketKey, ticketOfPath, type Board, type BoardMetrics, type ConfigView } from './types';
 
 /** JR-30 */
 const SECTIONS = [
   { path: '', label: 'Tableros' },
+  { path: '/metrics', label: 'Métricas' },
   { path: '/boards', label: 'Configurar tableros' },
   { path: '/filters', label: 'Filtros' },
   { path: '/connection', label: 'Conexión' },
@@ -25,12 +27,15 @@ const SECTIONS = [
  * «/board/3», «Tableros».
  */
 function sectionOf(path: string) {
-  if (path === '/boards' || path.startsWith('/boards/')) return SECTIONS[1];
-  if (path === '/filters' || path.startsWith('/filters/')) return SECTIONS[2];
+  if (path === '/boards' || path.startsWith('/boards/')) return SECTIONS[2];
+  if (path === '/filters' || path.startsWith('/filters/')) return SECTIONS[3];
   return SECTIONS.find((s) => s.path === path) ?? SECTIONS[0];
 }
 
-/** «Tableros Jira» (JR-30 a JR-75): tableros propios sobre varios proyectos de Jira Cloud. Solo lee de Jira. */
+/** JR-96: la ruta de las métricas de un tablero con un periodo. */
+const metricsUrl = (board: Board, weeks: string) => `/boards/${board.id}/metrics?weeks=${weeks}`;
+
+/** «Tableros Jira» (JR-30 a JR-96): tableros propios sobre varios proyectos de Jira Cloud. Solo lee de Jira. */
 export function JiraApp() {
   const { api, path, navigate, setSubtitle, active } = useMiniApp();
   const section = sectionOf(path);
@@ -39,6 +44,8 @@ export function JiraApp() {
   const [filters, setFilters] = useState<SavedFilter[] | null>(null);
   /** JR-46: lo consultado de cada tablero, mientras la mini app está montada. */
   const cache = useIssueCache(api);
+  /** JR-96: las métricas de cada tablero y periodo, mientras la mini app está montada. */
+  const metrics = useBoardCache<BoardMetrics>(api, metricsUrl);
   /** JR-75: el detalle de cada ticket, mientras la mini app está montada. */
   const detail = useDetailCache(api);
   /** JR-38: los iconos de los tipos, mientras la mini app está montada. */
@@ -179,6 +186,19 @@ export function JiraApp() {
             icons={icons}
           />
         )}
+
+        {/* JR-90: sin conexión, lo mismo que en «Tableros». */}
+        {ready && section.path === '/metrics' && !configured && (
+          <div className={styles.panel}>
+            <p>Falta configurar la conexión con Jira.</p>
+            <div className={styles.actions}>
+              <button type="button" className={styles.primary} onClick={() => navigate('/connection')}>
+                Ir a Conexión
+              </button>
+            </div>
+          </div>
+        )}
+        {ready && section.path === '/metrics' && configured && <MetricsView boards={boards} cache={metrics} filters={filters} />}
 
         {ready && section.path === '/filters' && (
           <FiltersSection

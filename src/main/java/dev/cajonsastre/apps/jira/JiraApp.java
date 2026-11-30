@@ -15,6 +15,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,8 +27,9 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * «Tableros Jira» (JR-01 a JR-75, ADR-0027 a ADR-0031, ADR-0033 y ADR-0034): tableros propios sobre varios proyectos de Jira Cloud, con las
- * columnas y los estados que elige el usuario, y el detalle de cada ticket. Solo lee de Jira (JR-24). Sabe qué tickets
+ * «Tableros Jira» (JR-01 a JR-96, ADR-0027 a ADR-0031, ADR-0033 a ADR-0035 y ADR-0041): tableros propios sobre varios
+ * proyectos de Jira Cloud, con las columnas y los estados que elige el usuario, el detalle de cada ticket y las métricas
+ * de flujo de cada tablero. Solo lee de Jira (JR-24). Sabe qué tickets
  * son ya tareas de «Gestask» por los mensajes que esta le envía (JR-50).
  */
 public final class JiraApp implements MiniApp {
@@ -143,6 +146,14 @@ public final class JiraApp implements MiniApp {
             ctx.json(issues(jira, config, board, clock));
         });
 
+        // JR-80 a JR-85: el periodo se valida antes de buscar el tablero y de contactar con Jira.
+        routes.get("/boards/{id}/metrics", ctx -> {
+            int weeks = weeks(ctx.queryParam("weeks"));
+            Board board = boards.find(id(ctx));
+            JiraConfig config = complete(configs);
+            ctx.json(metrics(jira, config, board, weeks, clock));
+        });
+
         // JR-29: nada del tipo ni de la URL en el registro.
         TypeIcons icons = new TypeIcons(jira);
         routes.get("/issue-types/{id}/icon", ctx -> {
@@ -171,9 +182,12 @@ public final class JiraApp implements MiniApp {
         });
     }
 
-    /** JR-20 a JR-23, JR-25 */
-    static Map<String, Object> issues(Jira jira, JiraConfig config, Board board, Clock clock) throws InterruptedException {
-        // JR-20: los estados que siguen en Jira, por proyecto.
+    /** JR-20: los estados del tablero que Jira ya no tiene, por par y como se devuelven. */
+    private record Missing(Set<String> pairs, List<Map<String, Object>> list) {
+    }
+
+    /** JR-20: pide los estados de cada proyecto y dice cuáles de los del tablero ya no existen. */
+    private static Missing missing(Jira jira, JiraConfig config, Board board) throws InterruptedException {
         Map<String, Map<String, String>> current = new HashMap<>();
         for (String project : board.projects()) {
             Optional<List<Jira.Status>> statuses = jira.statusesIfExists(config, project);
@@ -191,6 +205,13 @@ public final class JiraApp implements MiniApp {
                 }
             }
         }
+        return new Missing(missingPairs, missing);
+    }
+
+    /** JR-20 a JR-23, JR-25 */
+    static Map<String, Object> issues(Jira jira, JiraConfig config, Board board, Clock clock) throws InterruptedException {
+        Missing found = missing(jira, config, board);
+        Set<String> missingPairs = found.pairs();
 
         String jql = IssueQuery.jql(board, s -> !missingPairs.contains(s.pair()));
         Jira.Search search = jql == null
@@ -215,7 +236,90 @@ public final class JiraApp implements MiniApp {
         out.put("columns", columns);
         out.put("fetchedAt", clock.instant().toString());
         out.put("truncated", search.truncated());
-        out.put("missingStatuses", missing);
+        out.put("missingStatuses", found.list());
+        return out;
+    }
+
+    /** JR-80: los periodos que se pueden pedir, en semanas. */
+    static final List<Integer> PERIODS = List.of(2, 4, 12);
+
+    /** JR-80: el periodo pedido; otro valor, o ninguno, 400 invalid_period. */
+    private static int weeks(String value) {
+        for (int weeks : PERIODS) {
+            if (String.valueOf(weeks).equals(value)) {
+                return weeks;
+            }
+        }
+        throw ApiError.badRequest("invalid_period", "El periodo debe ser de 2, 4 o 12 semanas");
+    }
+
+    /** JR-80 a JR-85: los tickets del periodo con su historia por las columnas del tablero. */
+    static Map<String, Object> metrics(Jira jira, JiraConfig config, Board board, int weeks, Clock clock)
+            throws InterruptedException {
+        Missing found = missing(jira, config, board);
+        int days = 7 * weeks;
+        String jql = IssueQuery.metricsJql(board, days, s -> !found.pairs().contains(s.pair()));
+        Jira.Search search = jql == null
+                ? new Jira.Search(List.of(), false)
+                : jira.search(config, jql, IssueQuery.MAX_ISSUES);
+        // JR-80, JR-81: sin épicas y solo los que tienen un identificador con el que pedir su historial.
+        List<Jira.Issue> issues = search.issues().stream()
+                .filter(i -> i.id() != null && (i.type() == null || i.type().hierarchyLevel() < 1)).toList();
+        Jira.History history = jira.statusChanges(config, issues.stream().map(Jira.Issue::id).toList());
+
+        Instant now = clock.instant();
+        Instant from = now.minus(Duration.ofDays(days));
+        int start = board.startIndex();
+        int last = board.columns().size() - 1;
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Jira.Issue issue : issues) {
+            FlowHistory flow = FlowHistory.of(board, issue, history.changes().getOrDefault(issue.id(), List.of()), now);
+            if (flow == null) {
+                continue;
+            }
+            // JR-83: los que están en una columna de trabajo y los terminados en el periodo.
+            boolean working = start >= 0 && flow.column() >= start && flow.column() < last;
+            boolean done = flow.doneAt() != null && !flow.doneAt().isBefore(from);
+            if (working || done) {
+                out.add(metricsView(issue, flow));
+            }
+        }
+        // JR-85: solo el número del tablero y cuántos tickets.
+        log.info("Métricas del tablero {} consultadas: {} tickets", board.id(), out.size());
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("board", Map.of("id", board.id(), "name", board.name()));
+        result.put("weeks", weeks);
+        result.put("from", from.toString());
+        result.put("fetchedAt", now.toString());
+        result.put("truncated", search.truncated() || history.truncated());
+        result.put("columns", board.columns().stream().map(Board.Column::name).toList());
+        result.put("startColumn", start < 0 ? null : start);
+        result.put("issues", out);
+        return result;
+    }
+
+    /** JR-84 */
+    private static Map<String, Object> metricsView(Jira.Issue issue, FlowHistory flow) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("key", issue.key());
+        out.put("summary", issue.summary());
+        out.put("project", issue.project());
+        out.put("status", issue.status());
+        out.put("assignee", issue.assignee());
+        out.put("priority", issue.priorityId() == null ? null
+                : Map.of("id", issue.priorityId(), "name", issue.priorityName()));
+        out.put("created", issue.created());
+        out.put("updated", issue.updated());
+        Jira.IssueType type = issue.type();
+        out.put("type", type == null ? null
+                : Map.of("id", type.id(), "name", type.name(), "hierarchyLevel", type.hierarchyLevel()));
+        out.put("column", flow.column());
+        out.put("doneAt", flow.doneAt() == null ? null : flow.doneAt().toString());
+        out.put("startedAt", flow.startedAt() == null ? null : flow.startedAt().toString());
+        out.put("enteredAt", flow.enteredAt().toString());
+        out.put("timeInColumns", flow.timeInColumns());
+        out.put("outsideColumns", flow.outside());
         return out;
     }
 

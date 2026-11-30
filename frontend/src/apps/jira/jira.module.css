@@ -893,3 +893,153 @@
   height: 16px;
   border-radius: 3px;
 }
+
+/* JR-90 a JR-95: la sección «Métricas». Barras en HTML y CSS, con el número escrito al lado (ADR-0041). */
+.metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.metricTitle {
+  margin: 0;
+  font-size: 15px;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* JR-92 */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: var(--surface-raised);
+  border-radius: 6px;
+}
+
+.figure h4 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.figureValue {
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* JR-93: una barra por semana; su alto, proporcional a la semana con más terminados. */
+.weekBars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 2px;
+  align-items: stretch;
+}
+
+.weekBars li {
+  flex: 1;
+  min-width: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekBars li:hover .weekBar {
+  filter: brightness(1.15);
+}
+
+.weekTrack {
+  width: 100%;
+  height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.weekBar {
+  width: min(100%, 40px);
+  background: var(--cyan);
+  border-radius: 4px 4px 0 0;
+}
+
+.barValue {
+  color: var(--text);
+}
+
+/* JR-94 */
+.columnTimes,
+.aging {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.columnTimes th,
+.columnTimes td,
+.aging th,
+.aging td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.columnTimes thead th,
+.aging thead th {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.barCell {
+  width: 40%;
+}
+
+.columnBar {
+  display: block;
+  height: 10px;
+  background: var(--cyan);
+  border-radius: 0 4px 4px 0;
+}
+
+/* JR-95: los que superan el percentil 85 del ciclo, con el texto que lo dice. */
+.aging tr[data-over] td {
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+.overLabel {
+  color: var(--warning);
+}
+
+.keyButton {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  cursor: pointer;
+}
