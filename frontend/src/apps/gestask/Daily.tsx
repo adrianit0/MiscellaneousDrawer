@@ -2,7 +2,7 @@ import styles from './gestask.module.css';
 import { longDate } from './logic';
 import { activation, TaskSummary, taskColors, TypeBadge, Value } from './parts';
 import { DayPicker } from './Pickers';
-import { PR_STATUSES, SORT_OPTIONS, TASK_PR_STATUSES, TASK_STATUSES, type Parameter, type Report, type Sort, type Task } from './types';
+import { PR_STATUSES, SORT_OPTIONS, TASK_PR_STATUSES, TASK_STATUSES, usesTaskWorkflow, type Parameter, type Report, type Sort, type Task } from './types';
 
 interface Props {
   /** El último parte recibido; si es de otro día, el del día elegido todavía no ha llegado. */
@@ -131,7 +131,7 @@ export function Daily({ report, date, onDate, sort, onSort, parameters, saving, 
                               disabled={saving || task.task_status !== 'Done'}
                               onChange={(e) => onUpdate({ id: task.id, pr_status: e.target.value })}
                             >
-                              {(task.ticket_type === 'Task' ? TASK_PR_STATUSES : PR_STATUSES).map((s) => (
+                              {(usesTaskWorkflow(task.ticket_type) ? TASK_PR_STATUSES : PR_STATUSES).map((s) => (
                                 <option key={s}>{s}</option>
                               ))}
                             </select>

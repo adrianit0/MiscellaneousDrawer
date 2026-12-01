@@ -1,4 +1,5 @@
 import {
+  CALL_TICKET_TYPE,
   DAILY_TICKET_TYPE,
   PRIORITIES,
   TASK_STATUSES,
@@ -10,6 +11,7 @@ import {
   type PendingItem,
   type Task,
   type TaskComment,
+  usesTaskWorkflow,
 } from './types';
 
 /** Las reglas de Gestask que viven en su interfaz, portadas de la versión web sin cambiar su resultado (ADR-0020). */
@@ -26,7 +28,7 @@ export function todayIso(now: Date = new Date()): string {
 export function isClosed(task: Task): boolean {
   if (task.task_status === 'Undone' || task.task_status === 'Unfinished') return true;
   if (task.task_status !== 'Done') return false;
-  return task.ticket_type === 'Task' ? task.pr_status === 'Imputed' : task.pr_status === 'Deployed';
+  return usesTaskWorkflow(task.ticket_type) ? task.pr_status === 'Imputed' : task.pr_status === 'Deployed';
 }
 
 /** GT-30 a GT-32: los filtros del Backlog, aplicados sin pedir datos. */
@@ -66,6 +68,8 @@ export function nextOrderPoints(...lists: Task[][]): number {
 export const EXTERNAL_PAGE = 'project-external-page';
 export const TICKET_MODEL = 'project-ticket-model';
 export const TICKET_ORDER = 'project-ticket-order';
+/** GT-44: el ticket fijo de las llamadas. Se guarda en cada tarea: cambiarlo solo afecta a las llamadas nuevas. */
+export const CALL_TICKET = 'project-call-ticket';
 export const MINUTE_PE = 'Minute_PE';
 
 export function parameterValue(parameters: Parameter[], name: string): string {
@@ -183,10 +187,10 @@ export function stepLabel(task: Task): string {
   return { 'Need PR': 'Informar PR', 'Need to Impute': 'Imputar', Imputed: 'Cerrar' }[task.pr_status ?? ''] ?? 'Resolver';
 }
 
-/** GT-70: Task no tiene «Informar PR» ni «Cerrar». */
+/** GT-70: Task y Call no tienen «Informar PR» ni «Cerrar». */
 export function canResolve(task: Task): boolean {
   if (task.pr_status === 'Need to Impute') return true;
-  if (task.pr_status === 'Need PR' || task.pr_status === 'Imputed') return task.ticket_type !== 'Task';
+  if (task.pr_status === 'Need PR' || task.pr_status === 'Imputed') return !usesTaskWorkflow(task.ticket_type);
   return false;
 }
 
@@ -214,20 +218,21 @@ export function formatHours(hours: number): string {
 
 const JIRA_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
-/** GT-75: «3h 30m 08/oct/26 08:00 AM»; '' sin fecha de finalización. */
-export function jiraTime(hours: number, finished: string | null | undefined): string {
+/** GT-75: «3h 30m 08/oct/26 08:00 AM», o sin la hora para GT-77; '' sin fecha de finalización. */
+export function jiraTime(hours: number, finished: string | null | undefined, withTime = true): string {
   const match = String(finished ?? '').match(/^\d{2}(\d{2})-(\d{2})-(\d{2})/);
   if (!match) return '';
   const month = JIRA_MONTHS[Number(match[2]) - 1];
   if (!month) return '';
-  return `${formatHours(hours)} ${match[3]}/${month}/${match[1]} 08:00 AM`;
+  const date = `${match[3]}/${month}/${match[1]}`;
+  return `${formatHours(hours)} ${withTime ? `${date} 08:00 AM` : date}`;
 }
 
-/** GT-77: «TICKET HORA_JIRA»; '' si la tarea no tiene ticket, fecha u horas. */
+/** GT-77: «TICKET HORAS FECHA», sin la hora (ADR-0045); '' si la tarea no tiene ticket, fecha u horas. */
 export function jiraLine(task: Task, minutes: number): string {
   const ticket = String(task.ticket ?? '').trim();
   const hours = effortHours(task.effort_points, minutes);
-  const time = hours > 0 ? jiraTime(hours, task.finished_date) : '';
+  const time = hours > 0 ? jiraTime(hours, task.finished_date, false) : '';
   return ticket && time ? `${ticket} ${time}` : '';
 }
 
@@ -258,7 +263,7 @@ export interface TaskDraft {
 
 export function draftOf(task: Partial<Task>): TaskDraft {
   const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
-  return {
+  const draft: TaskDraft = {
     id: text(task.id),
     title: text(task.title),
     ticket: text(task.ticket),
@@ -273,6 +278,17 @@ export function draftOf(task: Partial<Task>): TaskDraft {
     pr_status: text(task.pr_status) || 'Not Finished',
     more_info: text(task.more_info),
   };
+  // GT-45: una llamada nueva nace con la fecha de finalización de su asignación y sin orden.
+  if (isCallCreate(draft)) {
+    draft.finished_date ||= draft.assigned_date;
+    draft.order_points = '';
+  }
+  return draft;
+}
+
+/** GT-45: se está creando una llamada. */
+export function isCallCreate(draft: TaskDraft): boolean {
+  return draft.id === '' && draft.ticket_type === CALL_TICKET_TYPE;
 }
 
 /**
@@ -297,6 +313,12 @@ export function taskPayload(draft: TaskDraft, prEditable: boolean): Record<strin
     payload.task_status = draft.task_status;
     if (prEditable) payload.pr_status = draft.pr_status;
     if (draft.task_status === 'Done' && draft.finished_date) payload.finished_date = draft.finished_date;
+  } else if (isCallCreate(draft)) {
+    // GT-45: como la web, aunque tasks-create también lo fuerza.
+    payload.task_status = 'Done';
+    payload.pr_status = 'Need to Impute';
+    payload.order_points = null;
+    if (draft.finished_date) payload.finished_date = draft.finished_date;
   }
   return payload;
 }

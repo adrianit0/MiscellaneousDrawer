@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { GestaskApp, STALE_MS } from '../apps/gestask/GestaskApp';
 import {
   applyTicketOrder,
+  canResolve,
   effortHours,
   filterTasks,
   formatHours,
@@ -278,6 +279,14 @@ describe('Gestask: reglas portadas de la web', () => {
     expect(isClosed(task({ id: '6', task_status: 'Doing' }))).toBe(false);
   });
 
+  it('GT-32 GT-70 una Call sigue el workflow de Task: se cierra al imputarse y no tiene «Informar PR» ni «Cerrar»', () => {
+    expect(isClosed(task({ id: '1', ticket_type: 'Call', task_status: 'Done', pr_status: 'Imputed' }))).toBe(true);
+    expect(isClosed(task({ id: '2', ticket_type: 'Call', task_status: 'Done', pr_status: 'Need to Impute' }))).toBe(false);
+    expect(canResolve(task({ id: '3', ticket_type: 'Call', pr_status: 'Need to Impute' }))).toBe(true);
+    expect(canResolve(task({ id: '4', ticket_type: 'Call', pr_status: 'Need PR' }))).toBe(false);
+    expect(canResolve(task({ id: '5', ticket_type: 'Call', pr_status: 'Imputed' }))).toBe(false);
+  });
+
   it('GT-30 GT-31 los filtros buscan en título, ticket e info, por fecha de asignación o de finalización, y nunca muestran diarias', () => {
     const list = [...tasks(), task({ id: 'z', ticket_type: 'Diaria', title: 'Revisar correo' })];
     const ids = (f: Partial<typeof NO_FILTERS>) => filterTasks(list, { ...NO_FILTERS, ...f }).map((t) => t.id);
@@ -335,6 +344,23 @@ describe('Gestask: reglas portadas de la web', () => {
     expect(taskPayload({ ...draftOf(tasks()[0]), order_points: ' ' }, false).order_points).toBeNull();
   });
 
+  it('GT-45 una llamada nueva nace con la finalización de su asignación, sin orden, y se envía en Done pendiente de imputar', () => {
+    const draft = draftOf({ title: 'Llamada', ticket_type: 'Call', assigned_date: '2026-11-20', order_points: 4 });
+    expect(draft.finished_date).toBe('2026-11-20');
+    expect(draft.order_points).toBe('');
+    expect(taskPayload(draft, false)).toMatchObject({
+      ticket_type: 'Call',
+      task_status: 'Done',
+      pr_status: 'Need to Impute',
+      order_points: null,
+      finished_date: '2026-11-20',
+    });
+    // Al editar una llamada guardada no se fuerza nada.
+    const saved = draftOf(task({ id: 'x', ticket_type: 'Call', task_status: 'Done', pr_status: 'Imputed', order_points: 2, finished_date: '2026-11-01' }));
+    expect(saved.order_points).toBe('2');
+    expect(taskPayload(saved, true)).toMatchObject({ task_status: 'Done', pr_status: 'Imputed', order_points: 2 });
+  });
+
   it('GT-50 GT-51 cada columna del tablero va por orden descendente y sin las Done imputadas o desplegadas', () => {
     const list = [...tasks(), task({ id: 'j', order_points: 9 }), task({ id: 'k' })];
     expect(kanbanColumn(list, 'To do').map((t) => t.id)).toEqual(['j', 'a', 'k']);
@@ -374,7 +400,7 @@ describe('Gestask: reglas portadas de la web', () => {
     expect(normalizeUpdates([task({ id: 'a', order_points: 2 }), task({ id: 'b', order_points: 1 })])).toEqual([]);
   });
 
-  it('GT-72 GT-75 GT-77 las horas salen de Minute_PE y la hora Jira lleva el mes en español', () => {
+  it('GT-72 GT-75 GT-77 las horas salen de Minute_PE, la hora Jira lleva el mes en español y la línea para Jira va sin la hora', () => {
     expect(minutesPerPoint(parameters())).toBe(30);
     expect(minutesPerPoint([])).toBe(60);
     expect(minutesPerPoint([{ id: 'x', name: 'Minute_PE', value: '0' }])).toBe(60);
@@ -386,8 +412,9 @@ describe('Gestask: reglas portadas de la web', () => {
     expect(jiraTime(3.5, '2026-10-08')).toBe('3h 30m 08/oct/26 08:00 AM');
     expect(jiraTime(4, '2026-09-09')).toBe('4h 09/sep/26 08:00 AM');
     expect(jiraTime(4, null)).toBe('');
+    expect(jiraTime(1, '2026-11-03', false)).toBe('1h 03/nov/26');
     expect(jiraLine(task({ id: 'x', ticket: 'DEMO-2500', effort_points: 7, finished_date: '2026-10-08' }), 30)).toBe(
-      'DEMO-2500 3h 30m 08/oct/26 08:00 AM',
+      'DEMO-2500 3h 30m 08/oct/26',
     );
     expect(jiraLine(task({ id: 'x', effort_points: 7, finished_date: '2026-10-08' }), 30)).toBe('');
     expect(jiraLine(task({ id: 'x', ticket: 'A', effort_points: 0, finished_date: '2026-10-08' }), 30)).toBe('');
@@ -656,6 +683,92 @@ describe('Gestask: Backlog', () => {
     expect(fn('configuration-profile-update')).toHaveLength(1);
   });
 
+  it('GT-44 GT-45 crear una llamada pone su ticket, habilita la finalización y quita el orden, y dejarla lo devuelve', async () => {
+    backend.parameters.push({ id: 'p5', name: 'project-call-ticket', value: 'CALL-0001' });
+    await open();
+    fireEvent.click(button('Crear tarea'));
+    const form = dialog('Crear tarea');
+    expect(within(form).queryByText(/Las llamadas se registran una vez hechas/)).toBeNull();
+    fireEvent.change(field('Título'), { target: { value: 'Llamada con cliente' } });
+    fireEvent.change(field('Tipo'), { target: { value: 'Call' } });
+    expect(field('Ticket').value).toBe('CALL-0001');
+    expect(field('Fecha finalización').disabled).toBe(false);
+    expect(field('Fecha finalización').value).toBe(todayIso());
+    expect(field('Puntos de orden').disabled).toBe(true);
+    expect(field('Puntos de orden').value).toBe('');
+    expect(within(form).getByText(/Las llamadas se registran una vez hechas/)).toBeTruthy();
+
+    // La finalización sigue a la asignación mientras no se toque.
+    fireEvent.change(field('Fecha asignación'), { target: { value: '2026-11-20' } });
+    expect(field('Fecha finalización').value).toBe('2026-11-20');
+    fireEvent.change(field('Fecha finalización'), { target: { value: '2026-11-21' } });
+    fireEvent.change(field('Fecha asignación'), { target: { value: '2026-11-19' } });
+    expect(field('Fecha finalización').value).toBe('2026-11-21');
+
+    // Dejar Call devuelve el ticket propuesto y el orden.
+    fireEvent.change(field('Tipo'), { target: { value: 'Bug' } });
+    expect(field('Ticket').value).toBe('DEMO-0009');
+    expect(field('Puntos de orden').value).toBe('4');
+    expect(field('Fecha finalización').disabled).toBe(true);
+
+    fireEvent.change(field('Tipo'), { target: { value: 'Call' } });
+    // El ticket de llamada sigue editable: se guarda lo escrito.
+    fireEvent.change(field('Ticket'), { target: { value: 'CALL-0002' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
+    await settled();
+    expect(fn('tasks-create')[0].body).toEqual({
+      title: 'Llamada con cliente',
+      ticket: 'CALL-0002',
+      ticket_type: 'Call',
+      priority: 'Menor',
+      assigned_date: '2026-11-19',
+      limit_date: null,
+      effort_points: 3,
+      order_points: null,
+      more_info: null,
+      task_status: 'Done',
+      pr_status: 'Need to Impute',
+      finished_date: '2026-11-19',
+    });
+    // GT-37: el ticket de llamada no avanza el contador.
+    expect(fn('configuration-profile-update')).toHaveLength(0);
+  });
+
+  it('GT-44 sin ticket de llamada, Call no cambia el ticket', async () => {
+    await open();
+    fireEvent.click(button('Crear tarea'));
+    fireEvent.change(field('Tipo'), { target: { value: 'Call' } });
+    expect(field('Ticket').value).toBe('DEMO-0009');
+  });
+
+  it('GT-36 GT-44 GT-45 al editar, elegir Call pasa a Done, pone el ticket de llamada y deja solo los estados PR sin PR', async () => {
+    backend.parameters.push({ id: 'p5', name: 'project-call-ticket', value: 'CALL-0001' });
+    await open();
+    fireEvent.click(button('Editar Arreglar el listado'));
+    fireEvent.change(field('Tipo'), { target: { value: 'Call' } });
+    expect(field('Ticket').value).toBe('CALL-0001');
+    expect(field('Estado tarea').value).toBe('Done');
+    expect(field('Fecha finalización').value).toBe(todayIso());
+    expect(Array.from((field('Estado PR') as unknown as HTMLSelectElement).options).map((o) => o.value)).toEqual(['Not Finished', 'Need to Impute', 'Imputed']);
+    // Dejar Call sin tocar el ticket devuelve el suyo.
+    fireEvent.change(field('Tipo'), { target: { value: 'Bug' } });
+    expect(field('Ticket').value).toBe('DEMO-0001');
+  });
+
+  it('GT-38 GT-44 clonar una llamada propone el ticket de llamada y no avanza el contador', async () => {
+    backend.parameters.push({ id: 'p5', name: 'project-call-ticket', value: 'CALL-0001' });
+    backend.tasks.push(task({ id: 'k', ticket: 'CALL-0000', title: 'Llamada pasada', ticket_type: 'Call', task_status: 'Done', pr_status: 'Need to Impute', finished_date: '2026-11-03', assigned_date: '2026-11-03' }));
+    await open();
+    fireEvent.click(button('Clonar Llamada pasada'));
+    expect(field('Ticket').value).toBe('CALL-0001');
+    expect(field('Fecha finalización').value).toBe('2026-11-03');
+    expect(field('Puntos de orden').disabled).toBe(true);
+    fireEvent.click(button('Guardar'));
+    await settled();
+    expect(fn('tasks-create')[0].body).toMatchObject({ ticket: 'CALL-0001', ticket_type: 'Call', task_status: 'Done', pr_status: 'Need to Impute' });
+    expect(fn('configuration-profile-update')).toHaveLength(0);
+  });
+
   it('GT-40 GT-41 GT-42 GT-27 el detalle cambia el estado y añade comentarios, y Esc lo cierra', async () => {
     await open();
     fireEvent.click(screen.getByText('Exportar a CSV'));
@@ -869,7 +982,7 @@ describe('Gestask: Completar', () => {
   it('GT-77 «Copiar para Jira» copia una línea por tarea con ticket, y dice cuántas se quedan fuera', async () => {
     await open('/completion');
     fireEvent.click(button('Copiar para Jira (1)'));
-    await waitFor(() => expect(copied).toEqual(['DEMO-0005 3h 30m 04/nov/26 08:00 AM']));
+    await waitFor(() => expect(copied).toEqual(['DEMO-0005 3h 30m 04/nov/26']));
     expect(screen.getByText('1 tarea(s) sin ticket, fecha de resolución u horas no se copian para Jira.')).toBeTruthy();
     expect(lastNotice().text).toBe('Copiado al portapapeles.');
     expect(fn('tasks-completion-resolve')).toHaveLength(0);

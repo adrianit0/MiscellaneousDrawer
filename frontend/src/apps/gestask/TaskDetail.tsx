@@ -3,7 +3,7 @@ import { Dialog } from './Dialog';
 import styles from './gestask.module.css';
 import { commentsOf } from './logic';
 import { TicketLink, TypeBadge, Value } from './parts';
-import { PR_STATUSES, TASK_PR_STATUSES, TASK_STATUSES, type Parameter, type Task } from './types';
+import { PR_STATUSES, TASK_PR_STATUSES, TASK_STATUSES, usesTaskWorkflow, type Parameter, type Task } from './types';
 
 interface Props {
   task: Task;
@@ -45,7 +45,7 @@ function commentDate(value: string): string {
 export function TaskDetail({ task, parameters, readonly, saving, onUpdate, onEdit, onClose }: Props) {
   const [comment, setComment] = useState('');
   const locked = readonly || saving;
-  const prStatuses: readonly string[] = task.ticket_type === 'Task' ? TASK_PR_STATUSES : PR_STATUSES;
+  const prStatuses: readonly string[] = usesTaskWorkflow(task.ticket_type) ? TASK_PR_STATUSES : PR_STATUSES;
   const comments = commentsOf(task).slice().reverse();
 
   return (

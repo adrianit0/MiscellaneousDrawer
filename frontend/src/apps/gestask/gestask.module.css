@@ -441,6 +441,11 @@ a.ticket {
   color: var(--blue);
 }
 
+.type[data-type='Call'] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
 .pill {
   font-size: 12px;
   padding: 1px 8px;
@@ -1036,6 +1041,10 @@ details.panel > summary {
 
 .calendarTask[data-type='Task'] {
   border-left-color: var(--blue);
+}
+
+.calendarTask[data-type='Call'] {
+  border-left-color: var(--warning);
 }
 
 @media (max-width: 760px) {

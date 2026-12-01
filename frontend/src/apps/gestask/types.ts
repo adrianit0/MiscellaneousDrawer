@@ -3,9 +3,17 @@ import { ApiError } from '../../platform';
 /** Los catálogos de Gestask. Son los de su backend: la mini app no añade valores (ADR-0020). */
 export const TASK_STATUSES = ['To do', 'Doing', 'Draft', 'Undone', 'Unfinished', 'Need Fix', 'Waiting', 'Done', 'Warning'] as const;
 export const PR_STATUSES = ['Not Finished', 'Need PR', 'Need to Impute', 'Imputed', 'Deployed'] as const;
-/** GT-36: los estados PR de una tarea de tipo Task. */
+/** GT-36: los estados PR de una tarea de tipo Task o Call. */
 export const TASK_PR_STATUSES = ['Not Finished', 'Need to Impute', 'Imputed'] as const;
-export const TICKET_TYPES = ['Bug', 'Feature', 'Task'] as const;
+export const TICKET_TYPES = ['Bug', 'Feature', 'Task', 'Call'] as const;
+/** GT-44, GT-45: las llamadas se registran ya hechas (ADR-0045). */
+export const CALL_TICKET_TYPE = 'Call';
+/** Los tipos sin PR ni despliegue: Done → Need to Impute → Imputed (ADR-0045). */
+export const NO_PR_TICKET_TYPES: readonly string[] = ['Task', CALL_TICKET_TYPE];
+
+export function usesTaskWorkflow(ticketType: string | null | undefined): boolean {
+  return NO_PR_TICKET_TYPES.includes(ticketType ?? '');
+}
 export const DAILY_TICKET_TYPE = 'Diaria';
 export const PRIORITIES = ['Trivial', 'Menor', 'Prioritaria', 'Crítica', 'Bloqueante'] as const;
 

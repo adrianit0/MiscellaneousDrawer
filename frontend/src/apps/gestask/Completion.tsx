@@ -4,7 +4,7 @@ import { Confirm, Dialog } from './Dialog';
 import styles from './gestask.module.css';
 import { canResolve, defaultImputedDate, effortHours, formatHours, jiraLine, jiraTime, minutesPerPoint, sortCompletion, stepLabel, todayIso } from './logic';
 import { activation, TaskSummary, TicketLink, TypeBadge, Value } from './parts';
-import type { Parameter, Task } from './types';
+import { usesTaskWorkflow, type Parameter, type Task } from './types';
 
 type Payload = Record<string, unknown>;
 
@@ -45,8 +45,8 @@ export function Completion({ tasks, parameters, saving, onOpen, onResolve }: Pro
   const minutes = minutesPerPoint(parameters);
   const sorted = useMemo(() => sortCompletion(tasks), [tasks]);
   const toImpute = sorted.filter((t) => t.pr_status === 'Need to Impute');
-  const needPr = tasks.filter((t) => t.pr_status === 'Need PR' && t.ticket_type !== 'Task');
-  const imputed = tasks.filter((t) => t.pr_status === 'Imputed' && t.ticket_type !== 'Task');
+  const needPr = tasks.filter((t) => t.pr_status === 'Need PR' && !usesTaskWorkflow(t.ticket_type));
+  const imputed = tasks.filter((t) => t.pr_status === 'Imputed' && !usesTaskWorkflow(t.ticket_type));
   const hours = (t: Task) => effortHours(t.effort_points, minutes);
   const jiraLines = toImpute.map((t) => jiraLine(t, minutes)).filter(Boolean);
   const chosen = toImpute.filter((t) => selected.has(t.id));

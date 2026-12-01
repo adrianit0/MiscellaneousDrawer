@@ -9,12 +9,14 @@ import { DailyTaskForm } from './DailyTaskForm';
 import styles from './gestask.module.css';
 import { Kanban } from './Kanban';
 import {
+  CALL_TICKET,
   cloneOf,
   completionKey,
   dailyTasksText,
   nextOrderPoints,
   nextTicket,
   nextTicketOrderValue,
+  parameterValue,
   parseEntry,
   gestaskPriority,
   taskWithTicket,
@@ -29,6 +31,7 @@ import { Schedule } from './Schedule';
 import { TaskDetail } from './TaskDetail';
 import { TaskForm } from './TaskForm';
 import {
+  CALL_TICKET_TYPE,
   DAILY_TICKET_TYPE,
   DEFAULT_DAILY_SORT,
   DEFAULT_SORT,
@@ -450,9 +453,11 @@ export function GestaskApp() {
 
   /** GT-38 */
   const openClone = (task: Task) => {
-    const ticket = nextTicket(data.parameters);
+    const proposed = nextTicket(data.parameters);
+    // GT-38, GT-44: una llamada clonada lleva el ticket de llamada; como no es el propuesto, no avanza el contador.
+    const ticket = task.ticket_type === CALL_TICKET_TYPE ? parameterValue(data.parameters, CALL_TICKET) : proposed;
     setDetail(null);
-    setForm({ task: cloneOf(task, nextOrderPoints(data.order, data.tasks), ticket), proposedTicket: ticket });
+    setForm({ task: cloneOf(task, nextOrderPoints(data.order, data.tasks), ticket), proposedTicket: proposed });
   };
 
   const openEdit = (task: Task) => {
@@ -705,6 +710,8 @@ export function GestaskApp() {
             // Otra tarea, otro formulario.
             key={`${form.task.id ?? 'new'}-${form.entry ?? 0}`}
             task={form.task}
+            callTicket={parameterValue(data.parameters, CALL_TICKET)}
+            proposedTicket={form.proposedTicket}
             saving={saving}
             onSave={(payload) => void saveTask(payload)}
             onDelete={(id) => void deleteTask(id)}
