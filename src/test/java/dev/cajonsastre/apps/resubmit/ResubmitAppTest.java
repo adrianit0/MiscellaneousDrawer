@@ -81,9 +81,8 @@ class ResubmitAppTest {
     }
 
     static ObjectNode config(Path copy) {
-        return JSON.createObjectNode().put("baseUrl", FakeBitbucket.BASE + "/").put("token", FakeBitbucket.TOKEN)
-                .put("projectKey", FakeBitbucket.PROJECT).put("repoSlug", FakeBitbucket.REPO)
-                .put("username", FakeBitbucket.USER).put("dir", copy.toString());
+        return JSON.createObjectNode().put("workspace", FakeBitbucket.WORKSPACE).put("repoSlug", FakeBitbucket.REPO)
+                .put("token", FakeBitbucket.TOKEN).put("dir", copy.toString());
     }
 
     private JsonNode save(ObjectNode body) {
@@ -120,12 +119,12 @@ class ResubmitAppTest {
         JsonNode empty = TestApi.json(api.get(BASE + "/config"));
         assertThat(empty.get("tokenSet").asBoolean()).isFalse();
         assertThat(empty.get("missing")).extracting(JsonNode::asText)
-                .containsExactly("baseUrl", "token", "projectKey", "repoSlug", "username", "dir");
+                .containsExactly("workspace", "repoSlug", "token", "dir");
         assertThat(file()).doesNotExist();
 
         JsonNode saved = save(config(dir.resolve("copia")));
-        // RP-02: la barra final se quita; RP-03: el token no vuelve.
-        assertThat(saved.get("baseUrl").asText()).isEqualTo(FakeBitbucket.BASE);
+        // RP-03: el token no vuelve.
+        assertThat(saved.get("workspace").asText()).isEqualTo(FakeBitbucket.WORKSPACE);
         assertThat(saved.get("tokenSet").asBoolean()).isTrue();
         assertThat(saved.has("token")).isFalse();
         assertThat(saved.get("missing")).isEmpty();
@@ -155,40 +154,59 @@ class ResubmitAppTest {
     @Test
     void rp01_a_file_that_cannot_be_read_counts_as_missing() throws IOException {
         Files.createDirectories(file().getParent());
-        Files.writeString(file(), "{\"baseUrl\": \"ftp://x\", \"token\": \"t\"}");
+        Files.writeString(file(), "{\"workspace\": \"con espacio\", \"token\": \"t\"}");
         shutdown();
         boot();
         assertThat(TestApi.json(api.get(BASE + "/config")).get("tokenSet").asBoolean()).isFalse();
     }
 
     @Test
+    void rp01_a_data_center_connection_keeps_what_still_works_and_loses_the_token() throws IOException {
+        Files.createDirectories(file().getParent());
+        ObjectNode old = JSON.createObjectNode().put("baseUrl", "https://bitbucket.example.test").put("token", "token-de-server")
+                .put("projectKey", "PROJ").put("repoSlug", "demo").put("username", "persona")
+                .put("dir", dir.resolve("copia").toString()).put("targetBranch", "release").put("branchPrefix", "bugfix/");
+        Files.writeString(file(), old.toString());
+        shutdown();
+        boot();
+        JsonNode loaded = TestApi.json(api.get(BASE + "/config"));
+        assertThat(loaded.get("tokenSet").asBoolean()).isFalse();
+        assertThat(loaded.get("workspace").isNull()).isTrue();
+        assertThat(loaded.get("repoSlug").asText()).isEqualTo("demo");
+        assertThat(loaded.get("dir").asText()).isEqualTo(dir.resolve("copia").toString());
+        assertThat(loaded.get("targetBranch").asText()).isEqualTo("release");
+        assertThat(loaded.get("branchPrefix").asText()).isEqualTo("bugfix/");
+        assertThat(loaded.get("missing")).extracting(JsonNode::asText).containsExactly("workspace", "token");
+        assertThat(loaded.has("baseUrl")).isFalse();
+
+        // Al guardar, el fichero queda en el formato nuevo.
+        ObjectNode next = config(dir.resolve("copia"));
+        assertThat(save(next).get("missing")).isEmpty();
+        assertThat(Files.readString(file())).doesNotContain("baseUrl", "token-de-server", "persona");
+    }
+
+    @Test
     void rp02_rp07_an_invalid_value_names_its_field() {
         Path copy = dir.resolve("copia");
-        assertInvalid(config(copy).put("baseUrl", "http://bitbucket.example.test"), "baseUrl");
-        assertInvalid(config(copy).put("baseUrl", "https://usuario:clave@bitbucket.example.test"), "baseUrl");
-        assertInvalid(config(copy).put("baseUrl", "https://bitbucket.example.test/?x=1"), "baseUrl");
+        assertInvalid(config(copy).put("workspace", "espacio/otro"), "workspace");
+        assertInvalid(config(copy).put("workspace", "x".repeat(101)), "workspace");
         assertInvalid(config(copy).put("token", "con espacio"), "token");
-        assertInvalid(config(copy).put("projectKey", "PROJ/otro"), "projectKey");
         assertInvalid(config(copy).put("repoSlug", "demo?x"), "repoSlug");
-        assertInvalid(config(copy).put("username", "con espacio"), "username");
         assertInvalid(config(copy).put("dir", "relativa/copia"), "dir");
         assertInvalid(config(copy).put("targetBranch", "--force"), "targetBranch");
         assertInvalid(config(copy).put("branchPrefix", "/"), "branchPrefix");
-        assertThat(save(config(copy).put("baseUrl", "https://bitbucket.example.test:8443/bitbucket").put("projectKey", "~persona"))
-                .get("baseUrl").asText()).isEqualTo("https://bitbucket.example.test:8443/bitbucket");
-        assertThat(save(config(copy).put("baseUrl", "http://localhost:7990")).get("baseUrl").asText())
-                .isEqualTo("http://localhost:7990");
+        assertThat(save(config(copy).put("workspace", "mi-equipo_2.0")).get("workspace").asText()).isEqualTo("mi-equipo_2.0");
     }
 
     @Test
     void rp04_without_a_complete_connection_nothing_contacts_bitbucket_or_runs_git() {
         ObjectNode half = config(dir.resolve("copia"));
-        half.remove("username");
+        half.remove("workspace");
         save(half);
         assertError(api.post(BASE + "/connection/test", ""), 409, "not_configured");
         HttpResponse<String> list = api.get(BASE + "/candidates");
         assertError(list, 409, "not_configured");
-        assertThat(TestApi.json(list).get("details").get("missing")).extracting(JsonNode::asText).containsExactly("username");
+        assertThat(TestApi.json(list).get("details").get("missing")).extracting(JsonNode::asText).containsExactly("workspace");
         assertError(api.post(BASE + "/jobs", "{\"prIds\": [1]}"), 409, "not_configured");
         assertThat(bitbucket.requests).isEmpty();
         assertThat(commands).isEmpty();
@@ -199,18 +217,19 @@ class ResubmitAppTest {
         save(config(dir.resolve("copia")));
         HttpResponse<String> ok = api.post(BASE + "/connection/test", "");
         assertThat(ok.statusCode()).as(ok.body()).isEqualTo(200);
-        assertThat(TestApi.json(ok).get("repository").asText()).isEqualTo("PROJ/demo");
-        FakeBitbucket.Request request = bitbucket.requests.get(0);
-        assertThat(request.uri().toString()).isEqualTo(FakeBitbucket.BASE + "/rest/api/1.0/projects/PROJ/repos/demo");
-        assertThat(request.headers()).containsEntry("Authorization", "Bearer " + FakeBitbucket.TOKEN)
-                .containsEntry("Accept", "application/json");
+        assertThat(TestApi.json(ok).get("repository").asText()).isEqualTo("espacio/demo");
+        assertThat(TestApi.json(ok).get("user").asText()).isEqualTo(FakeBitbucket.USER_NAME);
+        assertThat(bitbucket.requests).extracting(r -> r.uri().toString()).containsExactly(
+                "https://api.bitbucket.org/2.0/repositories/espacio/demo", "https://api.bitbucket.org/2.0/user");
+        assertThat(bitbucket.requests).allSatisfy(request -> assertThat(request.headers())
+                .containsEntry("Authorization", "Bearer " + FakeBitbucket.TOKEN).containsEntry("Accept", "application/json"));
 
         Map<Integer, String> messages = Map.of(401, "El token no es válido o ha caducado",
-                403, "El token no tiene permiso sobre el repositorio",
-                404, "No existe el proyecto o el repositorio",
+                403, "Al token le faltan permisos sobre el repositorio o sus PR",
+                404, "No existe el workspace o el repositorio",
                 500, "Fallo interno inventado");
         messages.forEach((status, message) -> {
-            bitbucket.forced = new Transport.Reply(status, "{\"errors\":[{\"message\":\"Fallo interno inventado\"}]}");
+            bitbucket.forced = new Transport.Reply(status, "{\"type\":\"error\",\"error\":{\"message\":\"Fallo interno inventado\"}}");
             HttpResponse<String> r = api.post(BASE + "/connection/test", "");
             assertError(r, 502, "bitbucket_error");
             assertThat(TestApi.json(r).get("message").asText()).isEqualTo(message);
@@ -226,18 +245,19 @@ class ResubmitAppTest {
 
     @Test
     void rp10_rp13_candidates_list_the_declined_prs_of_the_user_page_by_page() {
-        save(config(dir.resolve("copia")).put("username", "Persona"));
+        save(config(dir.resolve("copia")));
         Instant now = Instant.now();
         // 60 PR abiertos de otras claves y, en la segunda página, uno rechazado.
         for (int i = 0; i < 60; i++) {
             bitbucket.pullRequests.add(FakeBitbucket.pr(1000 + i, "bug/OTRO-" + i, "OPEN", now.minus(Duration.ofDays(1)), null,
                     "b".repeat(40)));
         }
+        Instant declined = now.minus(Duration.ofDays(1));
         bitbucket.pullRequests.add(FakeBitbucket.pr(12, "bug/TICKET-0001", "DECLINED", now.minus(Duration.ofDays(9)),
-                now.minus(Duration.ofDays(1)), "c".repeat(40)));
+                declined, "c".repeat(40)));
         ObjectNode other = FakeBitbucket.pr(13, "bug/TICKET-0002", "DECLINED", now.minus(Duration.ofDays(9)),
-                now.minus(Duration.ofDays(1)), "d".repeat(40));
-        ((ObjectNode) other.get("author").get("user")).put("name", "otra").put("slug", "otra");
+                declined, "d".repeat(40));
+        ((ObjectNode) other.get("author")).put("uuid", "{00000000-0000-4000-8000-000000000099}");
         bitbucket.pullRequests.add(other);
 
         HttpResponse<String> r = api.get(BASE + "/candidates");
@@ -251,18 +271,40 @@ class ResubmitAppTest {
         assertThat(one.get("ticket").asText()).isEqualTo("TICKET-0001");
         assertThat(one.get("newBranch").asText()).isEqualTo("bug/TICKET-0001-2");
         assertThat(one.get("selectable").asBoolean()).isTrue();
-        assertThat(one.get("link").asText()).endsWith("/pull-requests/12");
-        assertThat(one.get("reviewers")).extracting(JsonNode::asText).containsExactly("revisora");
+        assertThat(one.get("link").asText()).isEqualTo(FakeBitbucket.link(12));
+        assertThat(Instant.parse(one.get("declinedAt").asText()).toEpochMilli()).isEqualTo(declined.toEpochMilli());
+        assertThat(one.has("reviewers")).isFalse();
 
-        // RP-10: la consulta exacta, en dos páginas.
+        // RP-10: primero el usuario, después la consulta exacta, en dos páginas.
+        assertThat(bitbucket.requests.get(0).uri().getPath()).isEqualTo("/2.0/user");
         List<FakeBitbucket.Request> pages = bitbucket.lists();
         assertThat(pages).hasSize(2);
-        assertThat(pages.get(0).uri().getPath()).isEqualTo("/rest/api/1.0/projects/PROJ/repos/demo/pull-requests");
-        assertThat(pages.get(0).query()).containsEntry("state", "ALL").containsEntry("direction", "INCOMING")
-                .containsEntry("at", "refs/heads/hotfix").containsEntry("order", "NEWEST").containsEntry("role.1", "AUTHOR")
-                .containsEntry("username.1", "Persona").containsEntry("limit", "50").containsEntry("start", "0");
-        assertThat(pages.get(1).query()).containsEntry("start", "50");
+        assertThat(pages.get(0).uri().getPath()).isEqualTo("/2.0/repositories/espacio/demo/pullrequests");
+        assertThat(pages.get(0).query()).containsEntry("state", "OPEN,MERGED,DECLINED,SUPERSEDED")
+                .containsEntry("q", "destination.branch.name=\"hotfix\" AND author.uuid=\"" + FakeBitbucket.USER_UUID + "\"")
+                .containsEntry("sort", "-created_on").containsEntry("pagelen", "50").doesNotContainKey("page");
+        assertThat(pages.get(1).query()).containsEntry("page", "2");
+        assertThat(bitbucket.requests).allMatch(request -> request.method().equals("GET"));
         assertThat(commands).isEmpty();
+    }
+
+    @Test
+    void rp10_a_next_page_outside_the_api_route_is_not_followed() {
+        save(config(dir.resolve("copia")));
+        Instant now = Instant.now();
+        bitbucket.pullRequests.add(FakeBitbucket.pr(12, "bug/TICKET-0001", "DECLINED", now.minus(Duration.ofDays(9)),
+                now.minus(Duration.ofDays(1)), "c".repeat(40)));
+        for (String next : List.of("https://otro.example.test/2.0/repositories/espacio/demo/pullrequests?page=2",
+                "https://api.bitbucket.org/2.0/repositories/espacio/otro/pullrequests?page=2")) {
+            bitbucket.requests.clear();
+            bitbucket.forcedNext = next;
+            HttpResponse<String> r = api.get(BASE + "/candidates");
+            assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+            assertThat(TestApi.json(r).get("candidates")).hasSize(1);
+            assertThat(bitbucket.lists()).hasSize(1);
+            assertThat(bitbucket.requests).allMatch(q -> q.uri().toString().startsWith("https://api.bitbucket.org/2.0/"));
+            assertThat(bitbucket.requests).noneMatch(q -> q.uri().getPath().contains("/otro/"));
+        }
     }
 
     // --- Trabajo ---

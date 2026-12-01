@@ -47,12 +47,11 @@ final class JobRunner {
     private static final Pattern COMMIT = Pattern.compile("[0-9a-fA-F]{7,64}");
     private static final String REMOTE_REFS = "refs/remotes/origin/";
 
-    /** RP-34. annotated: si se anotó el PR anterior (RP-36); null si no se creó el nuevo. */
-    record PrResult(long id, String title, String branch, String newBranch, String result, String detail, String link,
-                    Boolean annotated) {
+    /** RP-34 */
+    record PrResult(long id, String title, String branch, String newBranch, String result, String detail, String link) {
 
         PrResult with(String result, String detail) {
-            return new PrResult(id, title, branch, newBranch, result, detail, link, annotated);
+            return new PrResult(id, title, branch, newBranch, result, detail, link);
         }
     }
 
@@ -92,7 +91,7 @@ final class JobRunner {
             this.config = config;
             this.startedAt = startedAt;
             this.console = console;
-            prIds.forEach(pr -> results.add(new PrResult(pr, null, null, null, "pending", null, null, null)));
+            prIds.forEach(pr -> results.add(new PrResult(pr, null, null, null, "pending", null, null)));
         }
     }
 
@@ -267,11 +266,6 @@ final class JobRunner {
         if (failed > 0) {
             out.append(", ").append(failed).append(" con error");
         }
-        // RP-36
-        long unnoted = results.stream().filter(r -> r.result().equals("created") && Boolean.FALSE.equals(r.annotated())).count();
-        if (unnoted > 0) {
-            out.append(", ").append(unnoted).append(unnoted == 1 ? " PR anterior sin anotar" : " PR anteriores sin anotar");
-        }
         return out.toString();
     }
 
@@ -294,12 +288,11 @@ final class JobRunner {
         // La URL no se escribe: puede llevar una contraseña escrita a mano.
         Run origin = git(job, Command.gitIn(dir, "remote", "get-url", "origin"), false);
         if (!origin.ok() || origin.out().isEmpty()
-                || !originMatches(origin.out().get(0), config.projectKey(), config.repoSlug())) {
-            throw new Failed("El remoto «origin» de la carpeta no es el repositorio " + config.projectKey() + "/"
-                    + config.repoSlug());
+                || !originMatches(origin.out().get(0), config.workspace(), config.repoSlug())) {
+            throw new Failed("El remoto «origin» de la carpeta no es el repositorio " + config.repository());
         }
         // RP-22
-        console.line("Bitbucket: PR de " + config.username() + " contra " + config.target());
+        console.line("Bitbucket: tus PR contra " + config.target());
         List<PullRequest> prs = bitbucket.pullRequests(config);
         // RP-23
         Run fetch = git(job, Command.gitIn(dir, "fetch", "--prune", "origin"), true);
@@ -326,7 +319,7 @@ final class JobRunner {
             PrResult r = result(job, i);
             Candidates.Candidate c = byId.get(r.id());
             PullRequest pr = c != null ? c.pr() : prs.stream().filter(p -> p.id() == r.id()).findFirst().orElse(null);
-            PrResult named = pr == null ? r : new PrResult(r.id(), pr.title(), pr.branch(), null, r.result(), null, null, null);
+            PrResult named = pr == null ? r : new PrResult(r.id(), pr.title(), pr.branch(), null, r.result(), null, null);
             if (c == null || !c.selectable()) {
                 set(job, i, named.with("skipped", NOT_PENDING));
                 console.line("## PR " + r.id() + ": " + NOT_PENDING);
@@ -350,7 +343,7 @@ final class JobRunner {
         // RP-14, RP-23: nunca una rama que ya exista.
         String branch = Branches.next(config.prefix(), candidate.ticket(), job.known);
         job.known.add(branch);
-        PrResult base = new PrResult(pr.id(), pr.title(), pr.branch(), branch, "running", null, null, null);
+        PrResult base = new PrResult(pr.id(), pr.title(), pr.branch(), branch, "running", null, null);
         set(job, index, base);
         console.line("## " + pr.branch() + " → " + branch);
 
@@ -372,6 +365,10 @@ final class JobRunner {
             console.line(detail);
             return;
         }
+
+        // RP-28: la descripción y los revisores, antes de subir nada.
+        console.line("Bitbucket: leer el PR " + pr.id());
+        PullRequest old = bitbucket.pullRequest(config, pr.id());
 
         // RP-25
         Files.createDirectories(worktrees);
@@ -413,7 +410,7 @@ final class JobRunner {
             // RP-28, RP-29
             console.line("Bitbucket: crear el PR de " + branch + " contra " + target);
             try {
-                created = bitbucket.create(config, pr, branch);
+                created = bitbucket.create(config, old, branch);
             } catch (ApiError e) {
                 throw new Failed("Rama " + branch + " subida, pero no se pudo crear el PR: " + e.getMessage());
             }
@@ -424,35 +421,13 @@ final class JobRunner {
                 console.line(created.warning());
             }
 
-            // RP-36: solo con el PR nuevo creado.
-            String unnoted = null;
-            if (created.link() == null) {
-                unnoted = "No se pudo anotar el PR anterior: Bitbucket no devolvió el enlace del PR nuevo";
-            } else {
-                console.line("Bitbucket: anotar en el PR " + pr.id() + " el enlace al nuevo");
-                try {
-                    if (!bitbucket.annotate(config, pr.id(), created.link())) {
-                        console.line("El PR anterior ya tenía el enlace al nuevo");
-                    }
-                } catch (ApiError e) {
-                    unnoted = "No se pudo anotar el PR anterior: " + e.getMessage();
-                }
-            }
-            if (unnoted != null) {
-                console.line(unnoted);
-            }
-            set(job, index, new PrResult(pr.id(), pr.title(), pr.branch(), branch, "created",
-                    shorten(unnoted == null ? done : done + ". " + unnoted, 300), created.link(), unnoted == null));
+            set(job, index, new PrResult(pr.id(), pr.title(), pr.branch(), branch, "created", shorten(done, 300),
+                    created.link()));
         } catch (InterruptedException e) {
-            // RP-33: un PR a medias vuelve a pendiente, salvo que su rama ya esté subida o su PR creado.
-            if (created != null) {
-                set(job, index, new PrResult(pr.id(), pr.title(), pr.branch(), branch, "created",
-                        shorten(done + ". El trabajo se canceló antes de anotar el PR anterior", 300), created.link(), false));
-            } else {
-                set(job, index, pushed
-                        ? base.with("failed", "Rama " + branch + " subida, pero el trabajo se canceló antes de crear el PR")
-                        : base.with("pending", null));
-            }
+            // RP-33: un PR a medias vuelve a pendiente, salvo que su rama ya esté subida.
+            set(job, index, pushed
+                    ? base.with("failed", "Rama " + branch + " subida, pero el trabajo se canceló antes de crear el PR")
+                    : base.with("pending", null));
             throw e;
         } finally {
             remove(job, dir, tree);

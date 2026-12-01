@@ -1,5 +1,6 @@
 package dev.cajonsastre.apps.resubmit;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.cajonsastre.platform.PrivateFile;
 import org.slf4j.Logger;
@@ -28,7 +29,15 @@ final class ConfigStore {
             return ResubmitConfig.EMPTY;
         }
         try {
-            ResubmitConfig config = JSON.readValue(file.toFile(), ResubmitConfig.class);
+            JsonNode tree = JSON.readTree(file.toFile());
+            ResubmitConfig config;
+            if (ResubmitConfig.legacy(tree)) {
+                // RP-01, ADR-0043: la de Bitbucket Data Center pierde el token, que no sirve en Bitbucket Cloud.
+                log.info("La conexión de la mini app resubmit es de Bitbucket Data Center: se conserva sin el token");
+                config = ResubmitConfig.fromLegacy(tree);
+            } else {
+                config = JSON.treeToValue(tree, ResubmitConfig.class);
+            }
             // Un fichero tocado a mano pasa por la misma validación que el formulario.
             config.validate();
             return config;

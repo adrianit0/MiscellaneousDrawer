@@ -1,5 +1,6 @@
 package dev.cajonsastre.apps.resubmit;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -8,7 +9,10 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** RP-07, RP-11 a RP-14 sin servidor: el formato de rama, la iteración y qué PR quedan pendientes. Datos inventados (S-31). */
+/**
+ * RP-07, RP-11 a RP-14, RP-21, RP-28 y RP-32 sin servidor: el formato de rama, la iteración, qué PR quedan pendientes y
+ * cómo se lee un PR de Bitbucket Cloud. Datos inventados (S-31).
+ */
 class BranchesTest {
 
     static final Instant NOW = Instant.parse("2026-03-10T12:00:00Z");
@@ -45,7 +49,7 @@ class BranchesTest {
     }
 
     private static PullRequest pr(long id, String branch, String state, int createdDaysAgo, Integer closedDaysAgo, boolean same) {
-        return new PullRequest(id, "PR " + id, null, state, branch, "a".repeat(40), same, FakeBitbucket.USER,
+        return new PullRequest(id, "PR " + id, null, state, branch, "a".repeat(12), same, FakeBitbucket.USER_UUID,
                 NOW.minus(Duration.ofDays(createdDaysAgo)).toEpochMilli(),
                 closedDaysAgo == null ? null : NOW.minus(Duration.ofDays(closedDaysAgo)).toEpochMilli(), List.of(),
                 "https://bitbucket.example.test/pr/" + id);
@@ -64,6 +68,9 @@ class BranchesTest {
                 pr(5, "bug/TICKET-0003", "DECLINED", 50, 31, true),
                 // Mezclado.
                 pr(4, "bug/TICKET-0004", "MERGED", 8, 4, true),
+                // Sustituido: como el mezclado, nada pendiente.
+                pr(10, "bug/TICKET-0008-2", "SUPERSEDED", 3, 2, true),
+                pr(11, "bug/TICKET-0008", "DECLINED", 7, 4, true),
                 // No se pueden reenviar.
                 pr(3, "bug/TICKET-0005-arreglo", "DECLINED", 6, 1, true),
                 pr(2, "bug/TICKET-0006", "DECLINED", 6, 5, false),
@@ -82,17 +89,66 @@ class BranchesTest {
         assertThat(list.get(2).newBranch()).isEqualTo("bug/TICKET-0002-3");
         assertThat(list.get(2).ticket()).isEqualTo("TICKET-0002");
         assertThat(list.get(3).reason()).isEqualTo("El PR viene de otro repositorio");
-        assertThat(list.get(3).view()).containsEntry("selectable", false).containsEntry("declinedAt", "2026-03-05T12:00:00Z");
+        assertThat(list.get(3).view()).containsEntry("selectable", false).containsEntry("declinedAt", "2026-03-05T12:00:00Z")
+                .doesNotContainKey("reviewers");
     }
 
     @Test
-    void rp21_the_origin_must_end_in_the_configured_project_and_repository() {
-        assertThat(JobRunner.originMatches("https://bitbucket.example.test/scm/proj/demo.git", "PROJ", "demo")).isTrue();
-        assertThat(JobRunner.originMatches("ssh://git@bitbucket.example.test:7999/PROJ/Demo.git/", "PROJ", "demo")).isTrue();
-        assertThat(JobRunner.originMatches("git@bitbucket.example.test:proj/demo.git", "PROJ", "demo")).isTrue();
-        assertThat(JobRunner.originMatches("C:\\servidor\\PROJ\\demo.git", "PROJ", "demo")).isTrue();
-        assertThat(JobRunner.originMatches("https://bitbucket.example.test/scm/proj/demo-otro.git", "PROJ", "demo")).isFalse();
-        assertThat(JobRunner.originMatches("https://bitbucket.example.test/scm/otro/demo.git", "PROJ", "demo")).isFalse();
+    void rp10_rp12_rp13_rp24_rp28_a_bitbucket_cloud_pr_is_read_from_its_own_fields() {
+        Instant created = NOW.minus(Duration.ofDays(9));
+        Instant updated = NOW.minus(Duration.ofDays(1));
+        ObjectNode json = FakeBitbucket.pr(12, "bug/TICKET-0001", "DECLINED", created, updated, "0123456789abcdef0123");
+        PullRequest pr = Bitbucket.parse(json);
+        assertThat(pr.id()).isEqualTo(12);
+        assertThat(pr.title()).isEqualTo("Corrige el caso 12");
+        assertThat(pr.description()).isEqualTo("Descripción inventada del PR 12");
+        assertThat(pr.branch()).isEqualTo("bug/TICKET-0001");
+        // RP-24: abreviado, como lo da Bitbucket Cloud.
+        assertThat(pr.latestCommit()).isEqualTo("0123456789ab");
+        assertThat(pr.author()).isEqualTo(FakeBitbucket.USER_UUID);
+        assertThat(pr.createdDate()).isEqualTo(created.toEpochMilli());
+        // RP-12: sin fecha de cierre, la de rechazo es la última actualización.
+        assertThat(pr.closedDate()).isEqualTo(updated.toEpochMilli());
+        assertThat(pr.reviewers()).containsExactly(FakeBitbucket.REVIEWER_UUID);
+        assertThat(pr.link()).isEqualTo(FakeBitbucket.link(12));
+        assertThat(pr.sameRepo()).isTrue();
+        assertThat(pr.declined()).isTrue();
+
+        // Abierto: sin fecha de cierre. Sin descripción: el resumen. De otro repositorio: no es el mismo.
+        ObjectNode open = FakeBitbucket.pr(13, "bug/TICKET-0002", "OPEN", created, updated, "f".repeat(40));
+        open.remove("description");
+        open.putObject("summary").put("raw", "Resumen inventado");
+        ((ObjectNode) open.get("source").get("repository")).put("full_name", "otra-persona/demo");
+        PullRequest parsed = Bitbucket.parse(open);
+        assertThat(parsed.closedDate()).isNull();
+        assertThat(parsed.description()).isEqualTo("Resumen inventado");
+        assertThat(parsed.sameRepo()).isFalse();
+    }
+
+    @Test
+    void rp10_only_next_pages_of_the_same_api_route_are_followed() {
+        ResubmitConfig config = new ResubmitConfig("espacio", "demo", "t", null, null, null);
+        String list = Bitbucket.API + "/repositories/espacio/demo/pullrequests";
+        assertThat(Bitbucket.nextPage(config, list + "?state=OPEN&page=2")).hasToString(list + "?state=OPEN&page=2");
+        assertThat(Bitbucket.nextPage(config, Bitbucket.API + "/repositories/Espacio/Demo/pullrequests?page=2")).isNotNull();
+        assertThat(Bitbucket.nextPage(config, null)).isNull();
+        assertThat(Bitbucket.nextPage(config, "")).isNull();
+        assertThat(Bitbucket.nextPage(config, "https://otro.example.test/2.0/repositories/espacio/demo/pullrequests?page=2")).isNull();
+        assertThat(Bitbucket.nextPage(config, "http://api.bitbucket.org/2.0/repositories/espacio/demo/pullrequests?page=2")).isNull();
+        assertThat(Bitbucket.nextPage(config, "https://api.bitbucket.org:8443/2.0/repositories/espacio/demo/pullrequests")).isNull();
+        assertThat(Bitbucket.nextPage(config, "https://x@api.bitbucket.org/2.0/repositories/espacio/demo/pullrequests")).isNull();
+        assertThat(Bitbucket.nextPage(config, Bitbucket.API + "/repositories/espacio/otro/pullrequests?page=2")).isNull();
+        assertThat(Bitbucket.nextPage(config, Bitbucket.API + "/user")).isNull();
+    }
+
+    @Test
+    void rp21_the_origin_must_end_in_the_configured_workspace_and_repository() {
+        assertThat(JobRunner.originMatches("git@bitbucket.org:espacio/demo.git", "espacio", "demo")).isTrue();
+        assertThat(JobRunner.originMatches("https://persona@bitbucket.org/Espacio/Demo.git/", "espacio", "demo")).isTrue();
+        assertThat(JobRunner.originMatches("ssh://git@bitbucket.org/espacio/demo", "espacio", "demo")).isTrue();
+        assertThat(JobRunner.originMatches("C:\\servidor\\espacio\\demo.git", "espacio", "demo")).isTrue();
+        assertThat(JobRunner.originMatches("git@bitbucket.org:espacio/demo-otro.git", "espacio", "demo")).isFalse();
+        assertThat(JobRunner.originMatches("git@bitbucket.org:otro/demo.git", "espacio", "demo")).isFalse();
     }
 
     @Test
@@ -104,29 +160,12 @@ class BranchesTest {
     }
 
     @Test
-    void rp32_rp36_the_summary_counts_each_result_and_the_old_prs_not_annotated() {
-        JobRunner.PrResult created = new JobRunner.PrResult(1, null, null, null, "created", null, null, true);
-        JobRunner.PrResult unnoted = new JobRunner.PrResult(2, null, null, null, "created", null, null, false);
-        JobRunner.PrResult conflict = new JobRunner.PrResult(3, null, null, null, "conflict", null, null, null);
+    void rp32_the_summary_counts_each_result() {
+        JobRunner.PrResult created = new JobRunner.PrResult(1, null, null, null, "created", null, null);
+        JobRunner.PrResult conflict = new JobRunner.PrResult(3, null, null, null, "conflict", null, null);
+        assertThat(JobRunner.summary(List.of(created))).isEqualTo("1 recreado");
         assertThat(JobRunner.summary(List.of(created, created, conflict))).isEqualTo("2 recreados, 1 con conflictos");
         assertThat(JobRunner.summary(List.of(created, conflict.with("skipped", null), conflict.with("failed", null))))
                 .isEqualTo("1 recreado, 1 omitido, 1 con error");
-        assertThat(JobRunner.summary(List.of(unnoted, created))).isEqualTo("2 recreados, 1 PR anterior sin anotar");
-        assertThat(JobRunner.summary(List.of(unnoted, unnoted, conflict)))
-                .isEqualTo("2 recreados, 1 con conflictos, 2 PR anteriores sin anotar");
-    }
-
-    @Test
-    void rp36_the_note_goes_at_the_end_of_the_old_description_and_only_once() {
-        String link = "https://bitbucket.example.test/pr/501";
-        assertThat(Bitbucket.annotated("Texto del PR\n\nProcede de: https://x/1\n", link)).isEqualTo(
-                "Texto del PR\n\nProcede de: https://x/1\n\nNuevo PR: " + link + "\n**Pendiente de eliminar esta rama**");
-        assertThat(Bitbucket.annotated(null, link)).isEqualTo("Nuevo PR: " + link + "\n**Pendiente de eliminar esta rama**");
-        assertThat(Bitbucket.annotated("  ", link)).isEqualTo("Nuevo PR: " + link + "\n**Pendiente de eliminar esta rama**");
-        // Ya anotado con ese enlace: no se repite; con otro enlace, se añade.
-        String once = Bitbucket.annotated("Texto", link);
-        assertThat(Bitbucket.annotated(once, link)).isNull();
-        assertThat(Bitbucket.annotated(once, "https://bitbucket.example.test/pr/502")).endsWith(
-                "Nuevo PR: https://bitbucket.example.test/pr/502\n**Pendiente de eliminar esta rama**");
     }
 }

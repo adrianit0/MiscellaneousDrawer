@@ -1,6 +1,6 @@
 # ADR-0023: Mini app «Reenviar PR», Bitbucket Data Center y subir ramas como destinos
 
-- Estado: aceptada (2026-11-20)
+- Estado: aceptada (2026-11-20). El servidor pasa a Bitbucket Cloud en [ADR-0043](ADR-0043-reenviar-pr-en-bitbucket-cloud.md)
 - Requisitos: RP-01 a RP-45 (nuevos), S-15, P-02 (icono nuevo `resubmit`), constitución (principio 4)
 - Modifica: constitución (principio 4), que añade a la lista de destinos el servidor de Bitbucket Data Center configurado y el envío de ramas al servidor git de su repositorio; S-15; el reparto de sprints de ADR-0020 y ADR-0022 («Rendimiento» y parámetros de «Gestask» pasan al sprint 12). No cambia la plataforma, «Repositorios» (que sigue sin `push`, ADR-0019) ni las otras mini apps
 

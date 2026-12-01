@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * RP-21 a RP-33 con el git instalado y Bitbucket simulado. El remoto es una carpeta temporal con la ruta
- * {@code PROJ/demo.git}: no se contacta con ningún servidor. Se omite si no hay git. Datos inventados (S-31).
+ * {@code espacio/demo.git}: no se contacta con ningún servidor. Se omite si no hay git. Datos inventados (S-31).
  *
  * <p>Historia del remoto: {@code develop} y {@code hotfix} salen de un commit común; las ramas de corrección salen de
  * esa {@code hotfix}; al cerrar la versión, {@code hotfix} se mezcla en {@code develop}, se borra y se crea otra vez
@@ -65,7 +65,7 @@ class ResubmitGitTest {
     @BeforeEach
     void prepare() throws Exception {
         assumeTrue(hasGit(), "git no está instalado");
-        remote = dir.resolve("servidor").resolve("PROJ").resolve("demo.git");
+        remote = dir.resolve("servidor").resolve("espacio").resolve("demo.git");
         author = dir.resolve("autor");
         copy = dir.resolve("copia");
         Files.createDirectories(remote.getParent());
@@ -233,7 +233,7 @@ class ResubmitGitTest {
     }
 
     @Test
-    void rp24_rp25_rp27_rp28_rp34_rp35_rp36_a_declined_pr_is_resubmitted_with_its_own_commits_and_annotated() throws Exception {
+    void rp24_rp25_rp27_rp28_rp34_rp35_rp36_a_declined_pr_is_resubmitted_with_its_own_commits_and_left_untouched() throws Exception {
         declined(12, "bug/TICKET-0001", ticket1);
         Logger logger = (Logger) LoggerFactory.getLogger(JobRunner.class);
         ListAppender<ILoggingEvent> logged = new ListAppender<>();
@@ -262,7 +262,8 @@ class ResubmitGitTest {
         assertThat(pr.get("result").asText()).isEqualTo("created");
         assertThat(pr.get("newBranch").asText()).isEqualTo("bug/TICKET-0001-2");
         assertThat(pr.get("detail").asText()).isEqualTo("2 commits");
-        assertThat(pr.get("link").asText()).isEqualTo(FakeBitbucket.BASE + "/projects/PROJ/repos/demo/pull-requests/501");
+        assertThat(pr.get("link").asText()).isEqualTo(FakeBitbucket.link(501));
+        assertThat(pr.has("annotated")).isFalse();
 
         // RP-24: solo sus dos commits, en orden y sin la mezcla, sobre la hotfix nueva.
         assertThat(git(remote, "log", "--format=%s", "hotfix..bug/TICKET-0001-2").lines().toList())
@@ -270,32 +271,24 @@ class ResubmitGitTest {
         assertThat(git(remote, "merge-base", "--is-ancestor", "hotfix", "bug/TICKET-0001-2")).isEmpty();
         assertThat(git(remote, "show", "bug/TICKET-0001-2:base.txt")).isEqualTo("cambiado en la hotfix nueva");
 
-        // RP-28
+        // RP-28: la descripción y los revisores salen del PR pedido por su número, antes de crear el nuevo.
+        assertThat(bitbucket.requests).extracting(r -> r.method() + " " + r.uri().getPath()).containsSubsequence(
+                "GET /2.0/repositories/espacio/demo/pullrequests/12", "POST /2.0/repositories/espacio/demo/pullrequests");
         assertThat(bitbucket.creates()).hasSize(1);
         JsonNode body = bitbucket.creates().get(0).json();
         assertThat(body.get("title").asText()).isEqualTo("Corrige el caso 12");
         assertThat(body.get("description").asText()).isEqualTo("Descripción inventada del PR 12\n\nProcede de: "
-                + FakeBitbucket.BASE + "/projects/PROJ/repos/demo/pull-requests/12");
-        assertThat(body.get("fromRef").get("id").asText()).isEqualTo("refs/heads/bug/TICKET-0001-2");
-        assertThat(body.get("toRef").get("id").asText()).isEqualTo("refs/heads/hotfix");
-        assertThat(body.get("toRef").get("repository").get("project").get("key").asText()).isEqualTo("PROJ");
-        assertThat(body.get("reviewers").get(0).get("user").get("name").asText()).isEqualTo("revisora");
+                + FakeBitbucket.link(12));
+        assertThat(body.get("source").get("branch").get("name").asText()).isEqualTo("bug/TICKET-0001-2");
+        assertThat(body.get("destination").get("branch").get("name").asText()).isEqualTo("hotfix");
+        assertThat(body.get("reviewers")).hasSize(1);
+        assertThat(body.get("reviewers").get(0).get("uuid").asText()).isEqualTo(FakeBitbucket.REVIEWER_UUID);
+        assertThat(bitbucket.creates()).allSatisfy(r -> assertThat(r.headers())
+                .containsEntry("Authorization", "Bearer " + FakeBitbucket.TOKEN).containsEntry("Content-Type", "application/json"));
 
-        // RP-36: el rechazado se vuelve a pedir y se anota con su versión, su título y sus revisores.
-        String link = FakeBitbucket.BASE + "/projects/PROJ/repos/demo/pull-requests/501";
-        assertThat(pr.get("annotated").asBoolean()).isTrue();
-        List<FakeBitbucket.Request> calls = bitbucket.requests;
-        int created = calls.indexOf(bitbucket.creates().get(0));
-        assertThat(calls.subList(created + 1, calls.size())).extracting(r -> r.method() + " " + r.uri().getPath()).startsWith(
-                "GET /rest/api/1.0/projects/PROJ/repos/demo/pull-requests/12",
-                "PUT /rest/api/1.0/projects/PROJ/repos/demo/pull-requests/12");
-        JsonNode update = bitbucket.updates().get(0).json();
-        String note = "Descripción inventada del PR 12\n\nNuevo PR: " + link + "\n**Pendiente de eliminar esta rama**";
-        assertThat(update.get("version").asInt()).isEqualTo(3);
-        assertThat(update.get("title").asText()).isEqualTo("Corrige el caso 12");
-        assertThat(update.get("description").asText()).isEqualTo(note);
-        assertThat(update.get("reviewers").get(0).get("user").get("name").asText()).isEqualTo("revisora");
-        assertThat(bitbucket.stored(12).get("description").asText()).isEqualTo(note);
+        // RP-36: el rechazado no se toca.
+        assertThat(bitbucket.changes()).isEmpty();
+        assertThat(bitbucket.stored(12).get("description").asText()).isEqualTo("Descripción inventada del PR 12");
         assertThat(bitbucket.stored(12).get("state").asText()).isEqualTo("DECLINED");
 
         assertUserCopyUntouched();
@@ -312,7 +305,7 @@ class ResubmitGitTest {
     }
 
     @Test
-    void rp26_rp36_a_conflict_uploads_nothing_annotates_nothing_and_the_job_goes_on_with_the_next_pr() throws Exception {
+    void rp26_a_conflict_uploads_nothing_and_the_job_goes_on_with_the_next_pr() throws Exception {
         declined(13, "bug/TICKET-0002", ticket2);
         declined(12, "bug/TICKET-0001", ticket1);
 
@@ -323,15 +316,11 @@ class ResubmitGitTest {
         assertThat(conflict.get("result").asText()).isEqualTo("conflict");
         assertThat(conflict.get("detail").asText()).isEqualTo("Conflicto al aplicar " + ticket2.substring(0, 8) + ": base.txt");
         assertThat(conflict.get("link").isNull()).isTrue();
-        assertThat(conflict.get("annotated").isNull()).isTrue();
         assertThat(job.get("prs").get(1).get("result").asText()).isEqualTo("created");
 
         assertThat(remoteBranches()).doesNotContain("bug/TICKET-0002-2").contains("bug/TICKET-0001-2");
         assertThat(bitbucket.creates()).hasSize(1);
-        // RP-36: solo se anota el que tiene PR nuevo.
-        assertThat(bitbucket.updates()).extracting(r -> r.uri().getPath()).containsExactly(
-                "/rest/api/1.0/projects/PROJ/repos/demo/pull-requests/12");
-        assertThat(bitbucket.stored(13).get("description").asText()).isEqualTo("Descripción inventada del PR 13");
+        assertThat(bitbucket.changes()).isEmpty();
         assertUserCopyUntouched();
         assertOnlyNewBranchesPushed(List.of("bug/TICKET-0001-2"));
         assertThat(notifications).containsExactly("error|1 recreado, 1 con conflictos|/");
@@ -362,10 +351,10 @@ class ResubmitGitTest {
         declined(15, "bug/TICKET-0009", "f".repeat(40));
         declined(12, "bug/TICKET-0001", ticket1);
         declined(13, "bug/TICKET-0002", ticket2);
-        // RP-28: el primer intento rechaza a los revisores.
+        // RP-28: el primer intento rechaza a los revisores, como Bitbucket Cloud, con un 400.
         bitbucket.onCreate = request -> request.json().get("reviewers").isEmpty()
                 ? null
-                : new Transport.Reply(409, "{\"errors\":[{\"message\":\"La revisora no existe\"}]}");
+                : new Transport.Reply(400, "{\"type\":\"error\",\"error\":{\"message\":\"La revisora no existe\"}}");
 
         JsonNode first = run("15, 12");
         assertThat(first.get("prs").get(0).get("result").asText()).isEqualTo("failed");
@@ -376,7 +365,7 @@ class ResubmitGitTest {
         assertThat(bitbucket.creates()).hasSize(2);
 
         // RP-29: la rama queda subida aunque el PR no se cree.
-        bitbucket.onCreate = request -> new Transport.Reply(400, "{\"errors\":[{\"message\":\"Título no válido\"}]}");
+        bitbucket.onCreate = request -> new Transport.Reply(400, "{\"type\":\"error\",\"error\":{\"message\":\"Título no válido\"}}");
         git(author, "fetch", "origin");
         git(author, "switch", "-c", "nuevo", "origin/hotfix");
         commit("cuatro.txt", "cuatro", "TICKET-0004 cambio");
@@ -387,28 +376,25 @@ class ResubmitGitTest {
         assertThat(second.get("prs").get(0).get("detail").asText())
                 .isEqualTo("Rama bug/TICKET-0004-2 subida, pero no se pudo crear el PR: Título no válido");
         assertThat(remoteBranches()).contains("bug/TICKET-0004-2");
-        // RP-36: sin PR nuevo, el anterior no se anota.
-        assertThat(bitbucket.updates()).extracting(r -> r.uri().getPath()).containsExactly(
-                "/rest/api/1.0/projects/PROJ/repos/demo/pull-requests/12");
+        assertThat(bitbucket.changes()).isEmpty();
         assertUserCopyUntouched();
     }
 
     @Test
-    void rp32_rp36_if_the_old_pr_cannot_be_annotated_the_new_one_stays_and_the_summary_says_so() throws Exception {
+    void rp28_if_the_declined_pr_cannot_be_read_nothing_is_uploaded() throws Exception {
         declined(12, "bug/TICKET-0001", ticket1);
-        bitbucket.onUpdate = request -> new Transport.Reply(409, "{\"errors\":[{\"message\":\"El PR no se puede editar\"}]}");
+        bitbucket.detailReply = new Transport.Reply(403, "{\"type\":\"error\",\"error\":{\"message\":\"Forbidden\"}}");
 
         JsonNode job = run("12");
-        assertThat(job.get("state").asText()).isEqualTo("succeeded");
-        assertThat(job.get("message").asText()).isEqualTo("1 recreado, 1 PR anterior sin anotar");
+        assertThat(job.get("state").asText()).isEqualTo("failed");
+        assertThat(job.get("message").asText()).isEqualTo("0 recreados, 1 con error");
         JsonNode pr = job.get("prs").get(0);
-        assertThat(pr.get("result").asText()).isEqualTo("created");
-        assertThat(pr.get("annotated").asBoolean()).isFalse();
-        assertThat(pr.get("link").asText()).endsWith("/pull-requests/501");
-        assertThat(pr.get("detail").asText()).isEqualTo("2 commits. No se pudo anotar el PR anterior: El PR no se puede editar");
-        assertThat(lines(job)).contains("No se pudo anotar el PR anterior: El PR no se puede editar");
-        assertThat(notifications).containsExactly("success|1 recreado, 1 PR anterior sin anotar|/");
-        assertThat(bitbucket.stored(12).get("description").asText()).isEqualTo("Descripción inventada del PR 12");
+        assertThat(pr.get("result").asText()).isEqualTo("failed");
+        assertThat(pr.get("detail").asText()).isEqualTo("Al token le faltan permisos sobre el repositorio o sus PR");
+        assertThat(bitbucket.creates()).isEmpty();
+        assertThat(remoteBranches()).doesNotContain("bug/TICKET-0001-2");
+        assertOnlyNewBranchesPushed(List.of());
+        assertUserCopyUntouched();
     }
 
     @Test
@@ -418,7 +404,7 @@ class ResubmitGitTest {
         declined(12, "bug/TICKET-0001", ticket1);
         JsonNode job = run("12");
         assertThat(job.get("state").asText()).isEqualTo("failed");
-        assertThat(job.get("message").asText()).isEqualTo("El remoto «origin» de la carpeta no es el repositorio PROJ/otro");
+        assertThat(job.get("message").asText()).isEqualTo("El remoto «origin» de la carpeta no es el repositorio espacio/otro");
         assertThat(bitbucket.requests).isEmpty();
         assertThat(commands).extracting(c -> String.join(" ", c.args().subList(3, c.args().size())))
                 .containsExactly("remote get-url origin");

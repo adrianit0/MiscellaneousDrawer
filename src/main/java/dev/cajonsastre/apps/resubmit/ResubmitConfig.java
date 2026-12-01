@@ -4,15 +4,11 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.cajonsastre.platform.ApiError;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -20,34 +16,29 @@ import java.util.regex.Pattern;
  * valor en el código ni en el repositorio (S-32).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-record ResubmitConfig(String baseUrl, String token, String projectKey, String repoSlug, String username, String dir,
-                      String targetBranch, String branchPrefix) {
+record ResubmitConfig(String workspace, String repoSlug, String token, String dir, String targetBranch,
+                      String branchPrefix) {
 
-    static final ResubmitConfig EMPTY = new ResubmitConfig(null, null, null, null, null, null, null, null);
+    static final ResubmitConfig EMPTY = new ResubmitConfig(null, null, null, null, null, null);
     static final String DEFAULT_TARGET = "hotfix";
     static final String DEFAULT_PREFIX = "bug/";
 
     /** RP-04: los obligatorios, en el orden del formulario. */
-    static final List<String> REQUIRED = List.of("baseUrl", "token", "projectKey", "repoSlug", "username", "dir");
+    static final List<String> REQUIRED = List.of("workspace", "repoSlug", "token", "dir");
 
     private static final Map<String, String> LABELS = Map.of(
-            "baseUrl", "URL de Bitbucket",
-            "token", "Token",
-            "projectKey", "Proyecto",
+            "workspace", "Workspace",
             "repoSlug", "Repositorio",
-            "username", "Usuario",
+            "token", "Token",
             "dir", "Carpeta",
             "targetBranch", "Rama destino",
             "branchPrefix", "Prefijo de rama");
 
-    private static final int MAX_URL = 200;
     private static final int MAX_DIR = 500;
     private static final int MAX_PREFIX = 50;
-    private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1");
     private static final Pattern TOKEN = Pattern.compile("[\\x21-\\x7e]{1,500}");
-    private static final Pattern PROJECT = Pattern.compile("[A-Za-z0-9_~-]{1,128}");
+    private static final Pattern WORKSPACE = Pattern.compile("[A-Za-z0-9._-]{1,100}");
     private static final Pattern SLUG = Pattern.compile("[A-Za-z0-9._-]{1,128}");
-    private static final Pattern USER = Pattern.compile("[^\\s\\p{Cntrl}]{1,255}");
 
     static String label(String key) {
         return LABELS.getOrDefault(key, key);
@@ -61,6 +52,11 @@ record ResubmitConfig(String baseUrl, String token, String projectKey, String re
     /** RP-01: el prefijo de las ramas, con su valor por defecto. */
     String prefix() {
         return branchPrefix == null ? DEFAULT_PREFIX : branchPrefix;
+    }
+
+    /** RP-21: «<workspace>/<repositorio>». */
+    String repository() {
+        return workspace + "/" + repoSlug;
     }
 
     /**
@@ -79,14 +75,29 @@ record ResubmitConfig(String baseUrl, String token, String projectKey, String re
             }
             token = t.asText().strip().isEmpty() ? null : t.asText().strip();
         }
-        String url = text(body, "baseUrl");
-        if (url != null) {
-            url = url.replaceAll("/+$", "");
-        }
-        ResubmitConfig config = new ResubmitConfig(url, token, text(body, "projectKey"), text(body, "repoSlug"),
-                text(body, "username"), text(body, "dir"), text(body, "targetBranch"), text(body, "branchPrefix"));
+        ResubmitConfig config = new ResubmitConfig(text(body, "workspace"), text(body, "repoSlug"), token,
+                text(body, "dir"), text(body, "targetBranch"), text(body, "branchPrefix"));
         config.validate();
         return config;
+    }
+
+    /** RP-01, ADR-0043: el fichero de la versión para Bitbucket Data Center es el que tiene {@code baseUrl}. */
+    static boolean legacy(JsonNode file) {
+        return file != null && file.isObject() && file.has("baseUrl");
+    }
+
+    /**
+     * RP-01, ADR-0043: de la conexión de Bitbucket Data Center se conservan la carpeta, el repositorio, la rama destino
+     * y el prefijo. El token no sirve en Bitbucket Cloud y se pierde.
+     */
+    static ResubmitConfig fromLegacy(JsonNode file) {
+        return new ResubmitConfig(null, plain(file, "repoSlug"), null, plain(file, "dir"), plain(file, "targetBranch"),
+                plain(file, "branchPrefix"));
+    }
+
+    private static String plain(JsonNode file, String key) {
+        JsonNode n = file.get(key);
+        return n == null || !n.isTextual() || n.asText().isBlank() ? null : n.asText().strip();
     }
 
     private static String text(JsonNode body, String key) {
@@ -103,14 +114,9 @@ record ResubmitConfig(String baseUrl, String token, String projectKey, String re
 
     /** RP-02: el formato de cada valor escrito. Lo vacío no se comprueba: se puede guardar a medias. */
     void validate() {
-        if (baseUrl != null && !validUrl(baseUrl)) {
-            throw invalid("baseUrl", "debe ser https://<servidor>[/ruta], sin usuario ni parámetros, y tener hasta "
-                    + MAX_URL + " caracteres");
-        }
-        check("token", token, TOKEN, "debe tener de 1 a 500 caracteres, sin espacios");
-        check("projectKey", projectKey, PROJECT, "solo admite letras, números, _, - y ~ (hasta 128)");
+        check("workspace", workspace, WORKSPACE, "solo admite letras, números, ., _ y - (hasta 100)");
         check("repoSlug", repoSlug, SLUG, "solo admite letras, números, ., _ y - (hasta 128)");
-        check("username", username, USER, "debe tener de 1 a 255 caracteres, sin espacios");
+        check("token", token, TOKEN, "debe tener de 1 a 500 caracteres, sin espacios");
         if (dir != null && !(dir.length() <= MAX_DIR && dir.chars().noneMatch(Character::isISOControl) && absolute(dir))) {
             throw invalid("dir", "debe ser una ruta absoluta de hasta " + MAX_DIR + " caracteres");
         }
@@ -120,25 +126,6 @@ record ResubmitConfig(String baseUrl, String token, String projectKey, String re
         if (branchPrefix != null && !Branches.validPrefix(branchPrefix, MAX_PREFIX)) {
             throw invalid("branchPrefix", "no es un prefijo de rama válido (hasta " + MAX_PREFIX + " caracteres)");
         }
-    }
-
-    /** RP-02: https, o http solo en local; sin usuario, parámetros ni fragmento. Admite una ruta. */
-    private static boolean validUrl(String value) {
-        if (value.length() > MAX_URL) {
-            return false;
-        }
-        URI uri;
-        try {
-            uri = new URI(value);
-        } catch (URISyntaxException e) {
-            return false;
-        }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        String host = uri.getHost();
-        if (host == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
-            return false;
-        }
-        return scheme.equals("https") || (scheme.equals("http") && LOCAL_HOSTS.contains(host.toLowerCase(Locale.ROOT)));
     }
 
     private static boolean absolute(String dir) {
@@ -161,11 +148,9 @@ record ResubmitConfig(String baseUrl, String token, String projectKey, String re
 
     private String value(String key) {
         return switch (key) {
-            case "baseUrl" -> baseUrl;
-            case "token" -> token;
-            case "projectKey" -> projectKey;
+            case "workspace" -> workspace;
             case "repoSlug" -> repoSlug;
-            case "username" -> username;
+            case "token" -> token;
             case "dir" -> dir;
             default -> throw new IllegalArgumentException("Campo desconocido: " + key);
         };
@@ -189,10 +174,8 @@ record ResubmitConfig(String baseUrl, String token, String projectKey, String re
     /** RP-03, RP-04: lo que sale del servidor: todo menos el token. */
     Map<String, Object> view() {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("baseUrl", baseUrl);
-        out.put("projectKey", projectKey);
+        out.put("workspace", workspace);
         out.put("repoSlug", repoSlug);
-        out.put("username", username);
         out.put("dir", dir);
         out.put("targetBranch", targetBranch);
         out.put("branchPrefix", branchPrefix);

@@ -2,10 +2,8 @@
 
 /** RP-01 a RP-04: la conexión sin el token. */
 export interface ConfigView {
-  baseUrl: string | null;
-  projectKey: string | null;
+  workspace: string | null;
   repoSlug: string | null;
-  username: string | null;
   dir: string | null;
   targetBranch: string | null;
   branchPrefix: string | null;
@@ -14,15 +12,13 @@ export interface ConfigView {
 }
 
 /** RP-02: los campos del formulario, en su orden. */
-export const FIELDS = ['baseUrl', 'token', 'projectKey', 'repoSlug', 'username', 'dir', 'targetBranch', 'branchPrefix'] as const;
+export const FIELDS = ['workspace', 'repoSlug', 'token', 'dir', 'targetBranch', 'branchPrefix'] as const;
 export type Field = (typeof FIELDS)[number];
 
 export const LABELS: Record<Field, string> = {
-  baseUrl: 'URL de Bitbucket',
-  token: 'Token',
-  projectKey: 'Proyecto',
+  workspace: 'Workspace',
   repoSlug: 'Repositorio',
-  username: 'Usuario',
+  token: 'Token',
   dir: 'Carpeta',
   targetBranch: 'Rama destino',
   branchPrefix: 'Prefijo de rama',
@@ -36,7 +32,6 @@ export interface Candidate {
   ticket: string | null;
   link: string | null;
   declinedAt: string | null;
-  reviewers: string[];
   newBranch: string | null;
   selectable: boolean;
   reason: string | null;
@@ -53,8 +48,6 @@ export interface PrResult {
   result: Result;
   detail: string | null;
   link: string | null;
-  /** RP-36: si se anotó el PR anterior; null si no se creó el nuevo. */
-  annotated: boolean | null;
 }
 
 export interface Job {

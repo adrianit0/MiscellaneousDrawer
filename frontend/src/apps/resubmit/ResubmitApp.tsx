@@ -16,7 +16,7 @@ const SECTIONS = [
 
 /**
  * «Reenviar PR» (RP-40 a RP-45): los PR de corrección rechazados al cerrar una versión y el trabajo que los vuelve a
- * pedir en Bitbucket.
+ * pedir en Bitbucket Cloud (ADR-0043).
  */
 export function ResubmitApp() {
   const { api, active, path, navigate, notify, setSubtitle, showConsole } = useMiniApp();
@@ -239,7 +239,8 @@ export function ResubmitApp() {
             </button>
             <span className={styles.spacer} />
             <span className={styles.muted}>
-              PR de {config.username} contra {config.targetBranch ?? 'hotfix'} rechazados en los últimos 30 días
+              Tus PR en {config.workspace}/{config.repoSlug} contra {config.targetBranch ?? 'hotfix'} rechazados en los últimos 30
+              días
             </span>
           </div>
 
@@ -284,12 +285,6 @@ export function ResubmitApp() {
                             <a href={p.link} target="_blank" rel="noreferrer">
                               Abrir PR nuevo
                             </a>
-                          )}
-                          {p.annotated !== null && (
-                            <span className={p.annotated ? styles.muted : styles.warn} data-annotated={p.annotated}>
-                              {' · '}
-                              {p.annotated ? 'PR anterior anotado' : 'PR anterior sin anotar'}
-                            </span>
                           )}
                           {p.detail && <div className={styles.detail}>{p.detail}</div>}
                         </td>

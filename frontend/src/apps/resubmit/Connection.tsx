@@ -6,14 +6,12 @@ import { FIELDS, LABELS, errorMessage, type ConfigView, type Field } from './typ
 type TextField = Exclude<Field, 'token'>;
 type Values = Record<Field, string>;
 
-const TEXT_FIELDS: TextField[] = ['baseUrl', 'projectKey', 'repoSlug', 'username', 'dir', 'targetBranch', 'branchPrefix'];
+const TEXT_FIELDS: TextField[] = ['workspace', 'repoSlug', 'dir', 'targetBranch', 'branchPrefix'];
 
 /** Con marcadores: nada de esto tiene valor en el código (S-32). */
 const HINTS: Partial<Record<Field, string>> = {
-  baseUrl: 'La dirección de vuestro Bitbucket, como https://<servidor>.',
-  projectKey: 'La clave del proyecto, como aparece en …/projects/<PROYECTO>.',
-  repoSlug: 'El nombre del repositorio en la URL, como en …/repos/<repositorio>.',
-  username: 'Tu usuario de Bitbucket: solo se listan tus PR.',
+  workspace: 'El de la dirección del repositorio: bitbucket.org/<workspace>/<repositorio>.',
+  repoSlug: 'El nombre del repositorio en esa dirección. Solo se listan tus PR: los del dueño del token.',
   dir: 'La carpeta de tu copia local del repositorio. Su remoto «origin» debe ser este repositorio.',
   targetBranch: 'Contra la que se piden los PR de corrección. Si se deja vacía, hotfix.',
   branchPrefix: 'El de las ramas de corrección. Si se deja vacío, bug/.',
@@ -23,11 +21,9 @@ const PLACEHOLDERS: Partial<Record<Field, string>> = { targetBranch: 'hotfix', b
 
 function initial(config: ConfigView): Values {
   return {
-    baseUrl: config.baseUrl ?? '',
-    token: '',
-    projectKey: config.projectKey ?? '',
+    workspace: config.workspace ?? '',
     repoSlug: config.repoSlug ?? '',
-    username: config.username ?? '',
+    token: '',
     dir: config.dir ?? '',
     targetBranch: config.targetBranch ?? '',
     branchPrefix: config.branchPrefix ?? '',
@@ -42,7 +38,7 @@ interface Props {
 }
 
 /**
- * RP-41: la conexión con Bitbucket y la copia local. El token solo se envía si se escribe y no vuelve a mostrarse.
+ * RP-41: la conexión con Bitbucket Cloud y la copia local. El token solo se envía si se escribe y no vuelve a mostrarse.
  * «Probar conexión» lee el repositorio con lo guardado (RP-05).
  */
 export function Connection({ config, locked, onSaved }: Props) {
@@ -82,8 +78,8 @@ export function Connection({ config, locked, onSaved }: Props) {
     setError(null);
     setTested(null);
     try {
-      const result = await api.post<{ ok: boolean; repository: string }>('/connection/test');
-      setTested(`Conexión correcta con ${result.repository}.`);
+      const result = await api.post<{ ok: boolean; repository: string; user: string }>('/connection/test');
+      setTested(`Conexión correcta con ${result.repository} como ${result.user}.`);
     } catch (e) {
       setError({ field: null, text: errorMessage(e) });
     } finally {
@@ -96,7 +92,7 @@ export function Connection({ config, locked, onSaved }: Props) {
     const hint = token
       ? config.tokenSet
         ? 'Hay un token guardado. Escribe otro para cambiarlo.'
-        : 'Un token de acceso HTTP con permiso de escritura en el repositorio. Se crea en Bitbucket, en tu cuenta.'
+        : 'Un token de API de tu cuenta Atlassian, para Bitbucket, con los permisos read:user:bitbucket, read:repository:bitbucket, read:pullrequest:bitbucket y write:pullrequest:bitbucket. Se crea en id.atlassian.com, en Seguridad → Tokens de API → «Crear token de API con ámbitos».'
       : HINTS[key];
     const invalid = error?.field === key;
     return (
@@ -143,12 +139,12 @@ export function Connection({ config, locked, onSaved }: Props) {
         </p>
       )}
       <fieldset>
-        <legend>Bitbucket</legend>
-        {FIELDS.slice(0, 5).map(field)}
+        <legend>Bitbucket Cloud</legend>
+        {FIELDS.slice(0, 3).map(field)}
       </fieldset>
       <fieldset>
         <legend>Repositorio local</legend>
-        {FIELDS.slice(5).map(field)}
+        {FIELDS.slice(3).map(field)}
       </fieldset>
       <div className={styles.actions}>
         <button type="submit" className={styles.primary} disabled={busy || locked}>

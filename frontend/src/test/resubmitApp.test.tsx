@@ -11,10 +11,8 @@ import { InApp, testContext } from './miniApp';
 const BASE = '/api/apps/resubmit';
 
 const CONFIG: ConfigView = {
-  baseUrl: 'https://bitbucket.example.test',
-  projectKey: 'PROJ',
+  workspace: 'espacio',
   repoSlug: 'demo',
-  username: 'persona',
   dir: '/srv/git/demo',
   targetBranch: null,
   branchPrefix: null,
@@ -23,15 +21,13 @@ const CONFIG: ConfigView = {
 };
 
 const EMPTY: ConfigView = {
-  baseUrl: null,
-  projectKey: null,
+  workspace: null,
   repoSlug: null,
-  username: null,
   dir: null,
   targetBranch: null,
   branchPrefix: null,
   tokenSet: false,
-  missing: ['baseUrl', 'token', 'projectKey', 'repoSlug', 'username', 'dir'],
+  missing: ['workspace', 'repoSlug', 'token', 'dir'],
 };
 
 const ONE: Candidate = {
@@ -39,9 +35,8 @@ const ONE: Candidate = {
   title: 'Corrige el cálculo inventado',
   branch: 'bug/TICKET-0001',
   ticket: 'TICKET-0001',
-  link: 'https://bitbucket.example.test/projects/PROJ/repos/demo/pull-requests/12',
+  link: 'https://bitbucket.example.test/espacio/demo/pull-requests/12',
   declinedAt: '2026-03-09T10:00:00Z',
-  reviewers: ['revisora'],
   newBranch: 'bug/TICKET-0001-2',
   selectable: true,
   reason: null,
@@ -74,21 +69,18 @@ function route(call: Call): { status?: number; body?: unknown } | undefined {
     const body = call.body as Record<string, string | null>;
     const next: ConfigView = {
       ...backend.config,
-      baseUrl: body.baseUrl,
-      projectKey: body.projectKey,
+      workspace: body.workspace,
       repoSlug: body.repoSlug,
-      username: body.username,
       dir: body.dir,
       targetBranch: body.targetBranch,
       branchPrefix: body.branchPrefix,
       tokenSet: backend.config.tokenSet || typeof body.token === 'string',
     };
-    next.missing = (['baseUrl', 'projectKey', 'repoSlug', 'username', 'dir'] as const).filter((k) => !next[k]);
-    if (!next.tokenSet) next.missing.splice(1, 0, 'token');
+    next.missing = (['workspace', 'repoSlug', 'token', 'dir'] as const).filter((k) => (k === 'token' ? !next.tokenSet : !next[k]));
     backend.config = next;
     return { body: next };
   }
-  if (path === '/connection/test') return { body: { ok: true, repository: 'PROJ/demo' } };
+  if (path === '/connection/test') return { body: { ok: true, repository: 'espacio/demo', user: 'Persona Inventada' } };
   if (path === '/candidates') return { body: { candidates: backend.candidates } };
   if (path === '/job' && call.method === 'GET') {
     const current = backend.job;
@@ -106,7 +98,7 @@ function route(call: Call): { status?: number; body?: unknown } | undefined {
       finishedAt: null,
       message: null,
       consoleId: 41,
-      prs: prIds.map((id) => ({ id, title: null, branch: null, newBranch: null, result: 'pending', detail: null, link: null, annotated: null })),
+      prs: prIds.map((id) => ({ id, title: null, branch: null, newBranch: null, result: 'pending', detail: null, link: null })),
     };
     return { status: 202, body: { job: backend.job } };
   }
@@ -166,7 +158,7 @@ describe('RP-40 RP-41 conexión', () => {
     backend.config = EMPTY;
     render(<Harness />);
     expect(await screen.findByRole('form', { name: 'Conexión' })).toBeTruthy();
-    expect(screen.getByText(/Falta configurar: URL de Bitbucket, Token, Proyecto, Repositorio, Usuario, Carpeta/)).toBeTruthy();
+    expect(screen.getByText(/Falta configurar: Workspace, Repositorio, Token, Carpeta/)).toBeTruthy();
     expect(button('Probar conexión').disabled).toBe(true);
     expect(listCalls()).toHaveLength(0);
   });
@@ -175,12 +167,12 @@ describe('RP-40 RP-41 conexión', () => {
     backend.config = EMPTY;
     render(<Harness />);
     await screen.findByRole('form', { name: 'Conexión' });
-    expect(screen.getByText(/Un token de acceso HTTP/)).toBeTruthy();
-    fireEvent.change(field('URL de Bitbucket'), { target: { value: ' https://bitbucket.example.test ' } });
-    fireEvent.change(field('Token'), { target: { value: 'token-inventado' } });
-    fireEvent.change(field('Proyecto'), { target: { value: 'PROJ' } });
+    expect(screen.getByText(/Un token de API de tu cuenta Atlassian/).textContent).toContain('write:pullrequest:bitbucket');
+    expect(screen.queryByLabelText('URL de Bitbucket')).toBeNull();
+    expect(screen.queryByLabelText('Usuario')).toBeNull();
+    fireEvent.change(field('Workspace'), { target: { value: ' espacio ' } });
     fireEvent.change(field('Repositorio'), { target: { value: 'demo' } });
-    fireEvent.change(field('Usuario'), { target: { value: 'persona' } });
+    fireEvent.change(field('Token'), { target: { value: 'token-inventado' } });
     fireEvent.change(field('Carpeta'), { target: { value: '/srv/git/demo' } });
     expect(field('Rama destino').placeholder).toBe('hotfix');
     expect(field('Prefijo de rama').placeholder).toBe('bug/');
@@ -189,10 +181,8 @@ describe('RP-40 RP-41 conexión', () => {
     });
     const [put] = server.callsTo('PUT', `${BASE}/config`);
     expect(put.body).toEqual({
-      baseUrl: 'https://bitbucket.example.test',
-      projectKey: 'PROJ',
+      workspace: 'espacio',
       repoSlug: 'demo',
-      username: 'persona',
       dir: '/srv/git/demo',
       targetBranch: null,
       branchPrefix: null,
@@ -212,18 +202,18 @@ describe('RP-40 RP-41 conexión', () => {
     await act(async () => {
       fireEvent.click(button('Probar conexión'));
     });
-    expect(await screen.findByText('Conexión correcta con PROJ/demo.')).toBeTruthy();
+    expect(await screen.findByText('Conexión correcta con espacio/demo como Persona Inventada.')).toBeTruthy();
   });
 
   it('RP-41: un error de formato se muestra junto a su campo', async () => {
     render(<Harness start="/connection" />);
     await screen.findByRole('form', { name: 'Conexión' });
-    backend.fail = { status: 400, code: 'invalid_config', message: '«Proyecto» solo admite letras', details: { field: 'projectKey' } };
+    backend.fail = { status: 400, code: 'invalid_config', message: '«Workspace» solo admite letras', details: { field: 'workspace' } };
     await act(async () => {
       fireEvent.click(button('Guardar'));
     });
-    expect(field('Proyecto').getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByRole('alert').textContent).toBe('«Proyecto» solo admite letras');
+    expect(field('Workspace').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('alert').textContent).toBe('«Workspace» solo admite letras');
   });
 });
 
@@ -290,14 +280,13 @@ describe('RP-42 RP-43 PR rechazados', () => {
 });
 
 describe('RP-44 RP-45 trabajo', () => {
-  it('RP-44 RP-36: muestra el avance, el resultado de cada PR con su enlace y si se anotó el anterior, avisa y vuelve a pedir la lista', async () => {
+  it('RP-44 RP-36: muestra el avance y el resultado de cada PR con su enlace, sin nada sobre el anterior, avisa y vuelve a pedir la lista', async () => {
     backend.outcome = {
       state: 'failed',
       message: '1 recreado, 1 con conflictos',
       prs: [
-        { id: 12, title: ONE.title, branch: ONE.branch, newBranch: 'bug/TICKET-0001-2', result: 'created', detail: '2 commits', link: 'https://bitbucket.example.test/pr/501', annotated: true },
-        { id: 13, title: TWO.title, branch: TWO.branch, newBranch: 'bug/TICKET-0002-3', result: 'conflict', detail: 'Conflicto al aplicar abcdef01: base.txt', link: null, annotated: null },
-        { id: 16, title: 'Otro inventado', branch: 'bug/TICKET-0006', newBranch: 'bug/TICKET-0006-2', result: 'created', detail: '1 commit. No se pudo anotar el PR anterior: El PR no se puede editar', link: 'https://bitbucket.example.test/pr/502', annotated: false },
+        { id: 12, title: ONE.title, branch: ONE.branch, newBranch: 'bug/TICKET-0001-2', result: 'created', detail: '2 commits', link: 'https://bitbucket.example.test/pr/501' },
+        { id: 13, title: TWO.title, branch: TWO.branch, newBranch: 'bug/TICKET-0002-3', result: 'conflict', detail: 'Conflicto al aplicar abcdef01: base.txt', link: null },
       ],
     };
     await openList();
@@ -316,12 +305,10 @@ describe('RP-44 RP-45 trabajo', () => {
     const result = rows('Resultado del reenvío');
     expect(within(result[0]).getByText('Recreado')).toBeTruthy();
     expect(within(result[0]).getByRole('link', { name: 'Abrir PR nuevo' }).getAttribute('href')).toBe('https://bitbucket.example.test/pr/501');
-    expect(within(result[0]).getByText(/PR anterior anotado/)).toBeTruthy();
+    expect(within(result[0]).getByText('2 commits')).toBeTruthy();
     expect(within(result[1]).getByText('Con conflictos')).toBeTruthy();
     expect(within(result[1]).getByText('Conflicto al aplicar abcdef01: base.txt')).toBeTruthy();
-    expect(within(result[1]).queryByText(/PR anterior/)).toBeNull();
-    expect(within(result[2]).getByText(/PR anterior sin anotar/).getAttribute('data-annotated')).toBe('false');
-    expect(within(result[2]).getByText(/No se pudo anotar el PR anterior: El PR no se puede editar/)).toBeTruthy();
+    expect(screen.queryByText(/PR anterior/)).toBeNull();
     await waitFor(() => expect(listCalls()).toHaveLength(2));
     fireEvent.click(button('Ver consola'));
     expect(shownConsoles).toEqual([41]);
@@ -362,7 +349,7 @@ describe('RP-44 RP-45 trabajo', () => {
       'Error',
     ]);
     const job: Job = { id: 1, state: 'running', startedAt: '', finishedAt: null, message: null, consoleId: 1, prs: [] };
-    expect(jobSummary({ ...job, prs: [{ id: 1, title: null, branch: null, newBranch: null, result: 'created', detail: null, link: null, annotated: true }] })).toBe('Reenviar PR: 1 de 1');
+    expect(jobSummary({ ...job, prs: [{ id: 1, title: null, branch: null, newBranch: null, result: 'created', detail: null, link: null }] })).toBe('Reenviar PR: 1 de 1');
     expect(jobSummary({ ...job, state: 'succeeded', message: '3 recreados' })).toBe('Reenviar PR: 3 recreados');
   });
 });

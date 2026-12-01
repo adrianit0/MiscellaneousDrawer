@@ -21,7 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * «Reenviar PR» (RP-01 a RP-45, ADR-0023): vuelve a pedir en Bitbucket Data Center los PR de corrección rechazados al
+ * «Reenviar PR» (RP-01 a RP-45, ADR-0023): vuelve a pedir en Bitbucket Cloud (ADR-0043) los PR de corrección rechazados al
  * cerrar una versión. Sube solo las ramas nuevas que crea (RP-27). Sin base de datos propia.
  */
 public final class ResubmitApp implements MiniApp {
@@ -79,7 +79,8 @@ public final class ResubmitApp implements MiniApp {
         routes.post("/connection/test", ctx -> {
             ResubmitConfig config = configs.get();
             config.requireComplete();
-            ctx.json(Map.of("ok", true, "repository", bitbucket.repository(config)));
+            String repository = bitbucket.repository(config);
+            ctx.json(Map.of("ok", true, "repository", repository, "user", bitbucket.user(config).name()));
         });
 
         // RP-10 a RP-14

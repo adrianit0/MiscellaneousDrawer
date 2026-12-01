@@ -32,7 +32,6 @@ final class Candidates {
             out.put("ticket", ticket);
             out.put("link", pr.link());
             out.put("declinedAt", pr.closedDate() == null ? null : Instant.ofEpochMilli(pr.closedDate()).toString());
-            out.put("reviewers", pr.reviewers());
             out.put("newBranch", newBranch);
             out.put("selectable", selectable);
             out.put("reason", reason);
