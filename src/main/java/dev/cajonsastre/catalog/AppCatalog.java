@@ -5,6 +5,7 @@ import dev.cajonsastre.apps.gestask.GestaskApp;
 import dev.cajonsastre.apps.inventory.InventoryApp;
 import dev.cajonsastre.apps.jira.JiraApp;
 import dev.cajonsastre.apps.lootboxes.LootboxesApp;
+import dev.cajonsastre.apps.prchecks.PrChecksApp;
 import dev.cajonsastre.apps.processes.ProcessesApp;
 import dev.cajonsastre.apps.quality.QualityApp;
 import dev.cajonsastre.apps.repos.ReposApp;
@@ -49,6 +50,7 @@ public final class AppCatalog {
                 new JiraApp(),
                 new WorklogApp(),
                 new ResubmitApp(),
+                new PrChecksApp(),
                 new LootboxesApp(),
                 new InventoryApp()));
     }

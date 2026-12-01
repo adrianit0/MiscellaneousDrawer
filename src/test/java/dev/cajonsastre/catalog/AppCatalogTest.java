@@ -53,11 +53,18 @@ class AppCatalogTest {
     }
 
     @Test
-    void adr0011_adr0016_adr0018_adr0019_adr0020_adr0023_adr0026_adr0027_adr0037_the_built_in_catalog_has_ten_apps_available_and_none_planned() {
+    void adr0011_adr0016_adr0018_adr0019_adr0020_adr0023_adr0026_adr0027_adr0037_adr0044_the_built_in_catalog_has_eleven_apps_available_and_none_planned() {
         AppCatalog catalog = AppCatalog.builtIn();
         assertThat(catalog.apps()).extracting(a -> a.manifest().id())
                 .containsExactly("database", "quality", "processes", "repos", "gestask", "jira", "worklog", "resubmit",
-                        "lootboxes", "inventory");
+                        "prchecks", "lootboxes", "inventory");
+        AppManifest prchecks = catalog.find("prchecks").orElseThrow().manifest();
+        assertThat(prchecks.name()).isEqualTo("Seguimiento de PR");
+        assertThat(prchecks.description()).isEqualTo("Lo que falta en cada uno de tus PR abiertos de Bitbucket Cloud");
+        assertThat(prchecks.icon()).isEqualTo("prchecks");
+        assertThat(prchecks.color()).isEqualTo(AppColor.BLUE);
+        assertThat(prchecks.category()).isEqualTo(AppCategory.PRODUCTIVITY);
+        assertThat(prchecks.planned()).isFalse();
         AppManifest worklog = catalog.find("worklog").orElseThrow().manifest();
         assertThat(worklog.name()).isEqualTo("Registrar trabajo");
         assertThat(worklog.description()).isEqualTo("Registra en Jira Cloud el tiempo de un ticket a través de tu Chrome");

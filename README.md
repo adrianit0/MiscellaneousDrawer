@@ -12,6 +12,7 @@ Mini apps:
 - **Tableros Jira** junta en tableros propios los tickets de varios proyectos de Jira Cloud, con las columnas que elijas y los estados de cada proyecto en cada una (ver «Tableros Jira»).
 - **Registrar trabajo** registra en Jira Cloud el tiempo que dedicas a un ticket, a través de una extensión de tu Chrome (ver «Registrar trabajo»).
 - **Reenviar PR** vuelve a pedir en Bitbucket los PR de corrección que se rechazaron al cerrar una versión, con sus commits sobre la rama `hotfix` nueva (ver «Reenviar PR»).
+- **Seguimiento de PR** lleva la cuenta de lo que falta en cada uno de tus PR abiertos de Bitbucket Cloud: CR automático, Sonar, CR manual, QA y demo (ver «Seguimiento de PR»).
 - **Lootboxes** e **Inventario**, en «Ocio», son un rato de descanso para la Daily: cofres que se consiguen con los PE cerrados en «Gestask» y los objetos que salen de ellos (ver «Ocio»).
 
 ## Uso
@@ -155,6 +156,15 @@ Para equipos que piden los PR de corrección contra una rama `hotfix`, con una r
 - El trabajo escribe sus comandos en una consola del panel «Consolas», se puede cancelar y deja una notificación con el resumen («2 recreados, 1 con conflictos»).
 
 Necesita `git` con las credenciales del repositorio ya configuradas, como «Repositorios», y que el `origin` de la carpeta sea el repositorio configurado. Si Bitbucket usa un certificado de una autoridad propia de la empresa, Java debe confiar en ella.
+
+## Seguimiento de PR
+
+Para no perder la cuenta de lo que falta en cada PR cuando tienes muchos abiertos. Lee de Bitbucket Cloud tus PR abiertos, solo los tuyos, y nunca cambia nada en Bitbucket.
+
+- **Conexión**: un token de API de tu cuenta Atlassian con los permisos `read:user:bitbucket`, `read:repository:bitbucket` y `read:pullrequest:bitbucket` (sirve el de «Reenviar PR»), y los repositorios, uno por línea como `workspace/repositorio`. Se guarda en `~/.config/cajonsastre/apps/prchecks/config.json`, un fichero privado; el token no vuelve a mostrarse. «Probar conexión» dice con qué cuenta entra y qué repositorios ve.
+- **Abiertos**: tus PR abiertos en esos repositorios, del más antiguo al más reciente, con cinco comprobaciones: CR Automático, Sonar, CR Manual, QA y Demo. Cada una está en «No hecho» (gris), «Requiere trabajo» (amarillo), «Completado» o «No aplica» (verde); se cambia en su celda y se guarda en el momento. Un PR con las cinco en verde se marca «Listo».
+- La lista se actualiza al abrir la mini app, con «Actualizar» y cada 5 minutos aunque no la tengas abierta. Si Bitbucket falla, no cambia nada y se ve el error.
+- **Cerrados**: los PR que se mezclan, se rechazan o se sustituyen pasan aquí con sus marcas, igual que los de un repositorio que quitas de la conexión («Fuera de seguimiento»; vuelven si lo añades otra vez). No se borran solos: «Quitar» quita uno y «Vaciar historial», todos.
 
 ## Ocio
 
