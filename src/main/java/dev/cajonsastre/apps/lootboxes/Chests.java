@@ -20,13 +20,16 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 
 /**
- * Los cofres (LB-01 a LB-15): los que se consiguen con los PE de «Gestask», cuándo se desbloquean, su apertura y la
- * entrega de sus objetos a «Inventario».
+ * Los cofres (LB-01 a LB-15, LB-30 a LB-33): los que se consiguen con los PE de «Gestask», cuándo se desbloquean, su
+ * apertura como básicos o de Pokémon y la entrega de lo que dan a «Inventario».
  */
 final class Chests {
 
@@ -42,19 +45,45 @@ final class Chests {
     private static final Logger log = LoggerFactory.getLogger(Chests.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Un cofre abierto y sus objetos. */
-    record Opened(String chest, List<LootTable.Item> items) {
+    /** LB-30: el tipo de un cofre, que se elige al abrirlo. */
+    enum Kind {
+        BASIC, POKEMON;
+
+        /** LB-10: el del cuerpo de la petición. */
+        static Kind of(String value) {
+            return switch (value) {
+                case "basic" -> BASIC;
+                case "pokemon" -> POKEMON;
+                default -> throw ApiError.badRequest("invalid_kind", "El tipo de cofre debe ser basic o pokemon");
+            };
+        }
+    }
+
+    /**
+     * Una recompensa: un orbe o un Pokémon.
+     *
+     * @param number      el número del Pokémon; null en un orbe
+     * @param sprite      el del Pokémon; null en un orbe
+     * @param duplicateOf LB-33: el Pokémon repetido al que sustituye el orbe; null si no sustituye a ninguno
+     */
+    record Reward(String id, String name, String rarity, Integer number, String sprite, String duplicateOf) {
+    }
+
+    /** Un cofre abierto y sus recompensas. */
+    record Opened(String chest, List<Reward> items) {
     }
 
     private final Store store;
     private final Messages messages;
+    private final Pokedex pokedex;
     private final Clock clock;
     private final ZoneId zone;
     private final RandomGenerator random;
 
-    Chests(Store store, Messages messages, Clock clock, ZoneId zone, RandomGenerator random) {
+    Chests(Store store, Messages messages, Pokedex pokedex, Clock clock, ZoneId zone, RandomGenerator random) {
         this.store = store;
         this.messages = messages;
+        this.pokedex = pokedex;
         this.clock = clock;
         this.zone = zone;
         this.random = random;
@@ -93,7 +122,8 @@ final class Chests {
     }
 
     /** LB-10 */
-    Opened open(String id) {
+    Opened open(String id, Kind kind) {
+        requirePokedex(kind);
         String last = lastUnlockedDay().toString();
         Opened opened = store.write(s -> {
             LootMapper m = s.getMapper(LootMapper.class);
@@ -107,20 +137,22 @@ final class Chests {
             if (chest.earnedOn().compareTo(last) > 0) {
                 throw new ApiError(409, "chest_locked", "El cofre todavía está bloqueado");
             }
-            return openOne(m, id);
+            return openOne(m, id, kind, won(m));
         });
         deliver();
         return opened;
     }
 
     /** LB-11: todos en una transacción. */
-    List<Opened> openAll() {
+    List<Opened> openAll(Kind kind) {
+        requirePokedex(kind);
         String last = lastUnlockedDay().toString();
         List<Opened> opened = store.write(s -> {
             LootMapper m = s.getMapper(LootMapper.class);
             List<Opened> all = new ArrayList<>();
+            Set<Integer> won = won(m);
             for (LootMapper.Chest chest : m.unlocked(last)) {
-                all.add(openOne(m, chest.id()));
+                all.add(openOne(m, chest.id(), kind, won));
             }
             return all;
         });
@@ -128,8 +160,26 @@ final class Chests {
         return opened;
     }
 
-    private Opened openOne(LootMapper m, String id) {
-        List<LootTable.Item> items = LootTable.roll(random);
+    /** LB-37 */
+    private void requirePokedex(Kind kind) {
+        if (kind == Kind.POKEMON && !pokedex.ready()) {
+            throw new ApiError(409, "pokedex_missing", "Falta descargar la Pokédex para abrir cofres de Pokémon");
+        }
+    }
+
+    /** LB-33: los números de los Pokémon que ya salieron. */
+    private static Set<Integer> won(LootMapper m) {
+        Set<Integer> numbers = new HashSet<>();
+        m.wonPokemon().forEach(id -> PokemonTable.number(id).ifPresent(numbers::add));
+        return numbers;
+    }
+
+    /** won: los Pokémon que ya salieron; se le añaden los nuevos. */
+    private Opened openOne(LootMapper m, String id, Kind kind, Set<Integer> won) {
+        List<Reward> items = new ArrayList<>();
+        for (LootTable.Item rolled : LootTable.roll(random)) {
+            items.add(kind == Kind.BASIC ? orb(rolled, null) : pokemon(m, rolled, won));
+        }
         if (m.markOpened(id, clock.instant().truncatedTo(ChronoUnit.SECONDS).toString()) != 1) {
             throw new ApiError(409, "chest_opened", "El cofre ya está abierto");
         }
@@ -137,6 +187,19 @@ final class Chests {
             m.insertReward(id, i + 1, items.get(i).id());
         }
         return new Opened(id, items);
+    }
+
+    /** LB-32, LB-33: un Pokémon de la rareza sorteada o, si ya salió, el orbe de esa rareza. */
+    private Reward pokemon(LootMapper m, LootTable.Item rolled, Set<Integer> won) {
+        LootMapper.Pokemon p = m.pokemon(PokemonTable.pick(rolled.rarity(), random));
+        if (!won.add(p.number())) {
+            return orb(rolled, p.name());
+        }
+        return new Reward(PokemonTable.itemId(p.number()), p.name(), rolled.rarity(), p.number(), p.sprite(), null);
+    }
+
+    private static Reward orb(LootTable.Item item, String duplicateOf) {
+        return new Reward(item.id(), item.name(), item.rarity(), null, null, duplicateOf);
     }
 
     /** LB-02 a LB-04: los mensajes de «Gestask», cada uno en su transacción y confirmado después. */
@@ -204,14 +267,29 @@ final class Chests {
         m.saveDay(day, points, Math.max(existing, wanted));
     }
 
-    /** LB-14, LB-15: los objetos de cada cofre abierto pasan a «Inventario»; si el envío falla, se reintenta luego. */
+    /**
+     * LB-14, LB-15, LB-38: la Pokédex descargada y lo que dio cada cofre abierto pasan a «Inventario»; si un envío falla,
+     * se reintenta luego.
+     */
     synchronized void deliver() {
+        try {
+            pokedex.deliver();
+        } catch (RuntimeException e) {
+            log.warn("No se pudo entregar la Pokédex a «Inventario»; se reintentará", e);
+        }
         List<String> pending = store.read(s -> s.getMapper(LootMapper.class).undelivered());
         for (String chest : pending) {
             List<String> items = store.read(s -> s.getMapper(LootMapper.class).rewards(chest));
             ObjectNode body = JSON.createObjectNode().put("chest", chest);
             ArrayNode list = body.putArray("items");
             for (String id : items) {
+                OptionalInt number = PokemonTable.number(id);
+                if (number.isPresent()) {
+                    LootMapper.Pokemon p = store.read(s -> s.getMapper(LootMapper.class).pokemon(number.getAsInt()));
+                    list.addObject().put("id", id).put("name", p.name()).put("rarity", PokemonTable.rarity(p.number()))
+                            .put("pokemon", p.number());
+                    continue;
+                }
                 LootTable.Item item = LootTable.find(id).orElse(new LootTable.Item(id, id, "common", 0));
                 list.addObject().put("id", item.id()).put("name", item.name()).put("rarity", item.rarity());
             }

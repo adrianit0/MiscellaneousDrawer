@@ -1,6 +1,6 @@
 # ADR-0026: Mini apps de ocio: «Lootboxes» e «Inventario»
 
-- Estado: aceptada (2026-11-22, con las respuestas del usuario y la aprobación del plan del sprint 12)
+- Estado: aceptada (2026-11-22, con las respuestas del usuario y la aprobación del plan del sprint 12). El cofre de Pokémon y la Pokédex llegan con [ADR-0046](ADR-0046-cofre-de-pokemon.md)
 - Requisitos: LB-01 a LB-27, IN-01 a IN-21 y GT-120 (nuevos); P-02 y L-01 (categoría «Ocio»)
 - Modifica: «Gestask», que lee los PE cerrados del calendario para «Lootboxes» (GT-120); el reparto de sprints de ADR-0023 («Rendimiento» de «Gestask» pasa al sprint 13). No cambia Supabase, la lista de destinos ni las otras mini apps
 

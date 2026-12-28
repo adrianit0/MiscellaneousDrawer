@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMemo } from 'react';
-import { formatDate, InventoryApp, type InventoryItem } from '../apps/inventory/InventoryApp';
+import { useMemo, useState } from 'react';
+import { InventoryApp } from '../apps/inventory/InventoryApp';
+import { formatDate, type InventoryItem, type PokedexEntry } from '../apps/inventory/types';
 import { createAppApi } from '../platform/appApi';
 import { installFakeServer, resetShell, type Call, type FakeServer } from './fakeServer';
 import { InApp, testContext } from './miniApp';
@@ -26,8 +27,26 @@ const WHITE: InventoryItem = {
   lastAt: '2026-11-22T07:05:00Z',
 };
 
+const CAUGHT: PokedexEntry = {
+  number: 2,
+  sprite: 'data:image/png;base64,AAAA',
+  caught: {
+    name: 'Criatura 2',
+    genus: 'Criatura inventada',
+    description: 'Vive en las pruebas.',
+    types: ['Papel', 'Tinta'],
+    height: 7,
+    weight: 1305,
+    rarity: 'epic',
+    caughtAt: '2026-12-21T07:10:00Z',
+  },
+};
+const missing = (number: number): PokedexEntry => ({ number, sprite: 'data:image/png;base64,BBBB', caught: null });
+
 let server: FakeServer;
 let items: InventoryItem[];
+let entries: PokedexEntry[];
+let subtitles: (string | null)[];
 let fail: boolean;
 
 function route(call: Call): { status?: number; body?: unknown } | undefined {
@@ -35,13 +54,21 @@ function route(call: Call): { status?: number; body?: unknown } | undefined {
     if (fail) return { status: 500, body: { code: 'internal_error', message: 'Error interno', details: null } };
     return { body: { items } };
   }
+  if (call.url === `${BASE}/pokedex` && call.method === 'GET') {
+    if (fail) return { status: 500, body: { code: 'internal_error', message: 'Error interno', details: null } };
+    return { body: { entries } };
+  }
   return undefined;
 }
 
 const api = createAppApi('inventory');
 
-function Harness({ active = true }: { active?: boolean }) {
-  const value = useMemo(() => testContext({ id: 'inventory', api, active }), [active]);
+function Harness({ active = true, start = '' }: { active?: boolean; start?: string }) {
+  const [path, navigate] = useState(start);
+  const value = useMemo(
+    () => testContext({ id: 'inventory', api, active, path, navigate, setSubtitle: (s) => subtitles.push(s) }),
+    [active, path],
+  );
   return (
     <InApp value={value}>
       <InventoryApp />
@@ -52,6 +79,8 @@ function Harness({ active = true }: { active?: boolean }) {
 beforeEach(() => {
   resetShell();
   items = [GOLD, WHITE];
+  entries = [missing(1), CAUGHT, missing(3)];
+  subtitles = [];
   fail = false;
   server = installFakeServer({ appRoutes: route });
 });
@@ -98,5 +127,72 @@ describe('IN-10 a IN-21 inventario', () => {
     view.rerender(<Harness active />);
     expect(await screen.findByRole('heading', { name: '1 objeto' })).toBeTruthy();
     await waitFor(() => expect(server.callsTo('GET', `${BASE}/items`)).toHaveLength(2));
+  });
+});
+
+describe('IN-13 a IN-17 Pokédex', () => {
+  const cards = () => within(screen.getByRole('list', { name: 'Pokédex' })).getAllByRole('listitem');
+
+  it('IN-13: se cambia de sección y la miga de pan la dice', async () => {
+    render(<Harness />);
+    await screen.findByRole('heading', { name: '13 objetos' });
+    expect(screen.getByRole('button', { name: 'Objetos' }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('button', { name: 'Pokédex' }));
+    expect(await screen.findByRole('heading', { name: '1 / 3' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Objetos' })).toBeNull();
+    expect(subtitles.filter(Boolean)).toEqual(['Objetos', 'Pokédex']);
+  });
+
+  it('IN-14, IN-15: en orden numérico, con silueta y «???» en los que faltan', async () => {
+    render(<Harness start="/pokedex" />);
+    await screen.findByRole('heading', { name: '1 / 3' });
+    expect(cards().map((c) => c.textContent)).toEqual(['N.º 001???', 'N.º 002Criatura 2Épico', 'N.º 003???']);
+    const silhouettes = cards().map((c) => /silhouette/.test(c.querySelector('img')?.className ?? ''));
+    expect(silhouettes).toEqual([true, false, true]);
+    // IN-15: los que faltan no se pueden pulsar.
+    expect(cards().map((c) => within(c).queryAllByRole('button').length)).toEqual([0, 1, 0]);
+  });
+
+  it('IN-16: la ficha de uno conseguido, que se cierra con Esc, «Cerrar» o pulsando fuera', async () => {
+    render(<Harness start="/pokedex" />);
+    const card = await screen.findByRole('button', { name: /Criatura 2/ });
+    fireEvent.click(card);
+    const dialog = screen.getByRole('dialog', { name: 'Criatura 2' });
+    for (const text of ['N.º 002', 'Criatura inventada', 'Vive en las pruebas.', 'Papel y Tinta', '0,7 m', '130,5 kg', 'Épico']) {
+      expect(dialog.textContent).toContain(text);
+    }
+    expect(dialog.textContent).toContain(formatDate('2026-12-21T07:10:00Z'));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(card);
+
+    fireEvent.click(card);
+    fireEvent.click(screen.getByRole('dialog'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(card);
+    fireEvent.click(screen.getByTestId('overlay'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('IN-17: sin descargar, lo dice y enlaza a «Lootboxes»', async () => {
+    entries = [];
+    render(<Harness start="/pokedex" />);
+    expect(await screen.findByText(/La Pokédex todavía no está descargada\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ir a Lootboxes' }).getAttribute('href')).toBe('#/apps/lootboxes');
+  });
+
+  it('IN-20, IN-21: el error con «Reintentar», y vuelve a pedirla al mostrarse', async () => {
+    fail = true;
+    const view = render(<Harness start="/pokedex" />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Error interno');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByRole('heading', { name: '1 / 3' });
+    view.rerender(<Harness start="/pokedex" active={false} />);
+    entries = [{ ...CAUGHT, number: 1 }, CAUGHT, missing(3)];
+    view.rerender(<Harness start="/pokedex" />);
+    expect(await screen.findByRole('heading', { name: '2 / 3' })).toBeTruthy();
   });
 });

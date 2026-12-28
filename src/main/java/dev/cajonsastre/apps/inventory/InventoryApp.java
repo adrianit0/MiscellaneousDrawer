@@ -18,13 +18,13 @@ import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * «Inventario» (IN-01 a IN-21, ADR-0026): los objetos que llegan de los cofres de «Lootboxes» por el buzón de la
- * plataforma (ADR-0025), con cuántos hay de cada uno.
+ * «Inventario» (IN-01 a IN-21, ADR-0026, ADR-0046): los objetos y los Pokémon que llegan de los cofres de «Lootboxes»
+ * por el buzón de la plataforma (ADR-0025), con cuántos hay de cada objeto y la Pokédex de la primera generación.
  */
 public final class InventoryApp implements MiniApp {
 
@@ -33,14 +33,18 @@ public final class InventoryApp implements MiniApp {
             List.of("objetos", "orbes", "ocio", "recompensas", "cofres"), false);
     static final String SENDER = "lootboxes";
     static final String REWARDS = "chest-rewards";
+    static final String POKEDEX = "pokedex";
+    /** IN-04: los de la primera generación. */
+    static final int POKEMON = 151;
+    private static final String SPRITE = "data:image/png;base64,";
     /** IN-03, IN-10: de la peor rareza a la mejor. */
     static final List<String> RARITIES = List.of("common", "uncommon", "rare", "epic", "legendary");
 
     private static final Logger log = LoggerFactory.getLogger(InventoryApp.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Un objeto de un mensaje. */
-    private record Received(String id, String name, String rarity) {
+    /** Un objeto de un mensaje; pokemon: su número si es un Pokémon (IN-07) o null. */
+    private record Received(String id, String name, String rarity, Integer pokemon) {
     }
 
     @Override
@@ -50,12 +54,12 @@ public final class InventoryApp implements MiniApp {
 
     @Override
     public List<String> migrations() {
-        return List.of("db/apps/inventory/V001__initial.sql");
+        return List.of("db/apps/inventory/V001__initial.sql", "db/apps/inventory/V002__pokedex.sql");
     }
 
     @Override
     public List<Class<?>> mappers() {
-        return List.of(ItemMapper.class);
+        return List.of(ItemMapper.class, PokedexMapper.class);
     }
 
     @Override
@@ -73,6 +77,24 @@ public final class InventoryApp implements MiniApp {
                     .thenComparing(ItemMapper.Item::name));
             ctx.json(Map.of("items", items));
         });
+
+        // IN-14, IN-15
+        routes.get("/pokedex", ctx -> {
+            receive(store, messages, clock);
+            ctx.json(Map.of("entries", store.read(s -> s.getMapper(PokedexMapper.class).all()).stream()
+                    .map(InventoryApp::view).toList()));
+        });
+    }
+
+    /** IN-15: de uno que falta, solo el número y el sprite. */
+    private static Map<String, Object> view(PokedexMapper.Entry e) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("number", e.number());
+        out.put("sprite", e.sprite());
+        out.put("caught", e.caughtAt() == null ? null : Map.of("name", e.name(), "genus", e.genus(),
+                "description", e.description(), "types", List.of(e.types().split(",")), "height", e.height(),
+                "weight", e.weight(), "rarity", e.rarity(), "caughtAt", e.caughtAt()));
+        return out;
     }
 
     /** IN-01 a IN-05: cada mensaje en su transacción, confirmado después. */
@@ -92,9 +114,59 @@ public final class InventoryApp implements MiniApp {
 
     /** null si se aplicó o ya estaba; si no, por qué se descarta (IN-04). */
     private static String apply(Store store, Clock clock, Message message) {
-        if (!SENDER.equals(message.sender()) || !REWARDS.equals(message.type())) {
-            return "tipo o remitente desconocido";
+        if (!SENDER.equals(message.sender())) {
+            return "remitente desconocido";
         }
+        return switch (message.type()) {
+            case REWARDS -> applyRewards(store, clock, message);
+            case POKEDEX -> applyPokedex(store, message);
+            default -> "tipo desconocido";
+        };
+    }
+
+    /** IN-06: todas las fichas del mensaje o ninguna (IN-04). */
+    private static String applyPokedex(Store store, Message message) {
+        List<PokedexMapper.Entry> entries = new ArrayList<>();
+        try {
+            JsonNode list = JSON.readTree(message.content()).path("entries");
+            if (!list.isArray()) {
+                return "faltan las fichas";
+            }
+            for (JsonNode e : list) {
+                List<String> types = new ArrayList<>();
+                e.path("types").forEach(t -> types.add(t.asText("")));
+                PokedexMapper.Entry entry = new PokedexMapper.Entry(e.path("number").asInt(), e.path("name").asText(""),
+                        e.path("genus").asText(""), e.path("description").asText(""), String.join(",", types),
+                        e.path("height").asInt(), e.path("weight").asInt(), rarity(e), e.path("sprite").asText(""), null);
+                if (!isPokemon(entry.number()) || entry.name().isBlank() || entry.genus().isBlank()
+                        || entry.description().isBlank() || entry.types().isBlank()
+                        || !entry.sprite().startsWith(SPRITE)) {
+                    return "una ficha de la Pokédex está incompleta";
+                }
+                entries.add(entry);
+            }
+        } catch (Exception e) {
+            return "contenido no válido";
+        }
+        store.write(s -> {
+            PokedexMapper m = s.getMapper(PokedexMapper.class);
+            entries.forEach(m::save);
+            return null;
+        });
+        return null;
+    }
+
+    private static boolean isPokemon(int number) {
+        return number >= 1 && number <= POKEMON;
+    }
+
+    /** IN-03: una rareza desconocida es «common». */
+    private static String rarity(JsonNode node) {
+        String rarity = node.path("rarity").asText("");
+        return RARITIES.contains(rarity) ? rarity : "common";
+    }
+
+    private static String applyRewards(Store store, Clock clock, Message message) {
         String chest;
         List<Received> items = new ArrayList<>();
         try {
@@ -112,9 +184,14 @@ public final class InventoryApp implements MiniApp {
                 if (id.isBlank() || name.isBlank()) {
                     return "un objeto no tiene identificador o nombre";
                 }
-                String rarity = item.path("rarity").asText("");
-                // IN-03: una rareza desconocida no hace perder el objeto.
-                items.add(new Received(id, name, Set.copyOf(RARITIES).contains(rarity) ? rarity : "common"));
+                Integer pokemon = null;
+                if (item.has("pokemon")) {
+                    pokemon = item.path("pokemon").asInt();
+                    if (!isPokemon(pokemon)) {
+                        return "un Pokémon no es de la primera generación";
+                    }
+                }
+                items.add(new Received(id, name, rarity(item), pokemon));
             }
         } catch (Exception e) {
             return "contenido no válido";
@@ -128,7 +205,12 @@ public final class InventoryApp implements MiniApp {
             }
             m.receive(chest, at);
             for (Received item : items) {
-                m.add(item.id(), item.name(), item.rarity(), at);
+                if (item.pokemon() != null) {
+                    // IN-07
+                    s.getMapper(PokedexMapper.class).caught(item.pokemon(), at);
+                } else {
+                    m.add(item.id(), item.name(), item.rarity(), at);
+                }
             }
             return null;
         });

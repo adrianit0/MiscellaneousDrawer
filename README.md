@@ -13,7 +13,7 @@ Mini apps:
 - **Registrar trabajo** registra en Jira Cloud el tiempo que dedicas a un ticket, a través de una extensión de tu Chrome (ver «Registrar trabajo»).
 - **Reenviar PR** vuelve a pedir en Bitbucket los PR de corrección que se rechazaron al cerrar una versión, con sus commits sobre la rama `hotfix` nueva (ver «Reenviar PR»).
 - **Seguimiento de PR** lleva la cuenta de lo que falta en cada uno de tus PR abiertos de Bitbucket Cloud: CR automático, Sonar, CR manual, QA y demo (ver «Seguimiento de PR»).
-- **Lootboxes** e **Inventario**, en «Ocio», son un rato de descanso para la Daily: cofres que se consiguen con los PE cerrados en «Gestask» y los objetos que salen de ellos (ver «Ocio»).
+- **Lootboxes** e **Inventario**, en «Ocio», son un rato de descanso para la Daily: cofres que se consiguen con los PE cerrados en «Gestask», y los objetos y los Pokémon que salen de ellos (ver «Ocio»).
 
 ## Uso
 
@@ -37,7 +37,7 @@ Mini apps:
 | Alt+W | Cerrar la mini app activa |
 | Alt+←, Alt+→ | Atrás y adelante |
 
-Todo se guarda en la máquina local, salvo las tareas de «Gestask», que viven en el proyecto de Supabase que se configure en ella. La aplicación solo se conecta a internet en seis casos: para buscar e instalar actualizaciones (ver «Actualizar»), para descargar un volcado de S3 desde «Base de datos» y para traer los cambios de los repositorios git configurados en «Repositorios», los tres porque se pulsa un botón y sin enviar nunca nada; para leer y guardar las tareas de «Gestask» en su Supabase mientras se usa; para que «Tableros Jira» lea los tickets de Jira Cloud, sin cambiar nunca nada; y para que «Reenviar PR» liste los PR en Bitbucket y, cuando se confirma un reenvío, suba las ramas nuevas y cree los PR. Además, la extensión de «Registrar trabajo» registra en Jira, desde tu Chrome y con tu sesión, el trabajo que le pidas; la aplicación no se conecta a Jira para eso.
+Todo se guarda en la máquina local, salvo las tareas de «Gestask», que viven en el proyecto de Supabase que se configure en ella. La aplicación solo se conecta a internet en ocho casos: para buscar e instalar actualizaciones (ver «Actualizar»), para descargar un volcado de S3 desde «Base de datos» y para traer los cambios de los repositorios git configurados en «Repositorios», los tres porque se pulsa un botón y sin enviar nunca nada; para leer y guardar las tareas de «Gestask» en su Supabase mientras se usa; para que «Tableros Jira» lea los tickets de Jira Cloud, sin cambiar nunca nada; para que «Reenviar PR» liste los PR en Bitbucket y, cuando se confirma un reenvío, suba las ramas nuevas y cree los PR; para que «Seguimiento de PR» lea tus PR abiertos de Bitbucket Cloud; y para que «Lootboxes» descargue una sola vez la Pokédex de PokéAPI, cuando se pulsa su botón y sin enviar nada tuyo. Además, la extensión de «Registrar trabajo» registra en Jira, desde tu Chrome y con tu sesión, el trabajo que le pidas; la aplicación no se conecta a Jira para eso.
 
 ## Base de datos
 
@@ -171,8 +171,10 @@ Para no perder la cuenta de lo que falta en cada PR cuando tienes muchos abierto
 Dos mini apps para despejarse unos minutos durante la Daily, sin que interfieran en el trabajo. Todo cabe en 20 minutos al día como mucho.
 
 - **Lootboxes**: cada PE cerrado en «Gestask» da un cofre, hasta 8 al día. Los PE de un día son los que muestra su calendario, y llegan cuando se abre «Gestask» en Cajón de sastre: cuentan también las tareas cerradas desde la web. Los cofres de un día se desbloquean a las 8:00 del día siguiente y no caducan. Hasta entonces no se ven: conseguir uno no se anuncia en ningún sitio.
-- Cada cofre da de 1 a 3 orbes: blanco (80 %), verde (16 %), azul (3,2 %), morado (0,65 %) o dorado (0,15 %). «Abrir» muestra una animación de 3 s como mucho, que se salta pulsando o con Enter, Espacio o Esc; «Abrir todos» los abre de una vez y resume lo obtenido. Solo cuentan los días desde que se abrió «Lootboxes» por primera vez.
-- **Inventario**: los orbes conseguidos, con cuántos hay de cada uno, del más raro al más común.
+- Al abrir un cofre eliges su tipo. El **básico** da de 1 a 3 orbes: blanco (80 %), verde (16 %), azul (3,2 %), morado (0,65 %) o dorado (0,15 %).
+- El **de Pokémon** da de 1 a 3 de los 151 de la primera generación, repartidos en cinco rarezas con esas mismas probabilidades. Uno repetido se cambia por el orbe de su rareza. La primera vez hay que pulsar «Descargar la Pokédex»: los datos, en español, y las imágenes salen de [PokéAPI](https://pokeapi.co) y se guardan en tu equipo.
+- «Abrir» muestra una animación de 3 s como mucho, que se salta pulsando o con Enter, Espacio o Esc; «Abrir todos» los abre de una vez y resume lo obtenido. Solo cuentan los días desde que se abrió «Lootboxes» por primera vez.
+- **Inventario**: en «Objetos», los orbes conseguidos, con cuántos hay de cada uno, del más raro al más común. En «Pokédex», los 151 en orden numérico: los que te faltan se ven como una silueta gris con «???», y al pulsar uno conseguido se abre su ficha.
 
 ## Requisitos
 

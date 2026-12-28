@@ -6,11 +6,24 @@ export interface Chest {
   earnedOn: string;
 }
 
-/** Un objeto de la tabla de botín (LB-12). */
+/** LB-28, LB-30: el tipo de un cofre, que se elige al abrirlo. */
+export type Kind = 'basic' | 'pokemon';
+
+export const KINDS: readonly { id: Kind; label: string }[] = [
+  { id: 'basic', label: 'Básico' },
+  { id: 'pokemon', label: 'Pokémon' },
+];
+
+/** Una recompensa: un orbe de la tabla de botín (LB-12) o un Pokémon (LB-32). */
 export interface Item {
   id: string;
   name: string;
   rarity: string;
+  /** Solo en un Pokémon. */
+  number?: number;
+  sprite?: string;
+  /** LB-33: el Pokémon repetido al que sustituye este orbe. */
+  duplicateOf?: string;
 }
 
 /** Un cofre abierto (LB-10). */
@@ -60,6 +73,17 @@ export function summarize(opened: readonly Opened[]): { item: Item; count: numbe
 /** LB-20 */
 export function chestsLabel(n: number): string {
   return n === 1 ? '1 cofre para abrir' : `${n} cofres para abrir`;
+}
+
+/** LB-23 */
+export function confirmLabel(n: number, kind: Kind): string {
+  if (kind === 'pokemon') return n === 1 ? 'Se abrirá 1 cofre de Pokémon.' : `Se abrirán ${n} cofres de Pokémon.`;
+  return n === 1 ? 'Se abrirá 1 cofre básico.' : `Se abrirán ${n} cofres básicos.`;
+}
+
+/** LB-42 */
+export function numberLabel(n: number): string {
+  return `N.º ${String(n).padStart(3, '0')}`;
 }
 
 /** LB-22: temblor, apertura y cada recompensa; con 3 recompensas, 2 s. */

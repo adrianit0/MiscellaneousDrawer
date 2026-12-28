@@ -162,7 +162,7 @@ En las pruebas de una mini app, las consolas se recogen pasando un `Consoles` pr
 
 ### Mensajes entre mini apps
 
-Una mini app no lee los datos de otra, pero puede dejarle un mensaje (P-29 a P-32, ADR-0025). Es lo que usan «Gestask», para pasar a «Lootboxes» los PE cerrados de cada día, «Lootboxes», para pasar a «Inventario» las recompensas de cada cofre, y otra vez «Gestask», para pasar a «Tableros Jira» los tickets de sus tareas (ADR-0030).
+Una mini app no lee los datos de otra, pero puede dejarle un mensaje (P-29 a P-32, ADR-0025). Es lo que usan «Gestask», para pasar a «Lootboxes» los PE cerrados de cada día, «Lootboxes», para pasar a «Inventario» las recompensas de cada cofre y la Pokédex que descarga (ADR-0046), y otra vez «Gestask», para pasar a «Tableros Jira» los tickets de sus tareas (ADR-0030).
 
 ```java
 // Quien envía: un objeto JSON de hasta 64 KB, con un tipo que dice qué es.

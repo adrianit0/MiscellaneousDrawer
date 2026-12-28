@@ -14,6 +14,22 @@ public interface LootMapper {
     record Chest(String id, String earnedOn, String openedAt) {
     }
 
+    /**
+     * LB-34: un Pokémon de la Pokédex descargada.
+     *
+     * @param types  uno o dos nombres, separados por comas
+     * @param height en decímetros
+     * @param weight en hectogramos
+     * @param sprite como data:image/png;base64,…
+     */
+    record Pokemon(int number, String name, String genus, String description, String types, int height, int weight,
+                   String sprite) {
+
+        Pokemon withSprite(String sprite) {
+            return new Pokemon(number, name, genus, description, types, height, weight, sprite);
+        }
+    }
+
     // LB-01
 
     @Select("SELECT value FROM meta WHERE key = 'started_on'")
@@ -62,4 +78,30 @@ public interface LootMapper {
 
     @Update("UPDATE chest SET delivered = 1 WHERE id = #{id}")
     void markDelivered(@Param("id") String id);
+
+    // LB-30 a LB-38
+
+    /** LB-33: las recompensas que son Pokémon, como pokemon-NNN. */
+    @Select("SELECT item_id FROM reward WHERE item_id LIKE 'pokemon-%'")
+    List<String> wonPokemon();
+
+    @Select("SELECT count(*) FROM pokemon")
+    int pokemonCount();
+
+    @Select("SELECT number, name, genus, description, types, height, weight, sprite FROM pokemon WHERE number = #{number}")
+    Pokemon pokemon(@Param("number") int number);
+
+    @Insert("""
+            INSERT INTO pokemon (number, name, genus, description, types, height, weight, sprite)
+            VALUES (#{number}, #{name}, #{genus}, #{description}, #{types}, #{height}, #{weight}, #{sprite})""")
+    void insertPokemon(Pokemon pokemon);
+
+    @Select("""
+            SELECT number, name, genus, description, types, height, weight, sprite FROM pokemon
+            WHERE delivered = 0 ORDER BY number LIMIT #{limit}""")
+    List<Pokemon> undeliveredPokemon(@Param("limit") int limit);
+
+    /** LB-38: se entregan en orden numérico. */
+    @Update("UPDATE pokemon SET delivered = 1 WHERE number <= #{last}")
+    void markPokemonDelivered(@Param("last") int last);
 }

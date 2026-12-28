@@ -86,6 +86,8 @@ Contexto de uso: un único usuario, una única máquina con Ubuntu 22.04 y sesio
 | `apps.jira` | «Tableros Jira»: consulta en Jira Cloud los tickets de varios proyectos y los reparte en las columnas de cada tablero, que guarda en su base. Solo lee (JR-20 a JR-25, ADR-0027) |
 | `apps.worklog` | «Registrar trabajo»: guarda los registros de trabajo que pide el usuario y se los da a su extensión de Chrome por rutas externas (P-34), que los registra en Jira Cloud pulsando el diálogo «Log work» con la sesión del usuario. La aplicación no se conecta a Jira (RT-10 a RT-33, ADR-0037, ADR-0038) |
 | `apps.gestask` | «Gestask»: intermediario entre su interfaz y el proyecto de Supabase del usuario. Guarda la conexión, mantiene la sesión en memoria, la reinicia ante un 401 y reenvía una lista cerrada de Edge Functions sin interpretarlas (GT-10 a GT-17, ADR-0020) |
+| `apps.lootboxes` | «Lootboxes»: crea los cofres con los PE que le envía «Gestask», los abre como básicos o de Pokémon y envía lo que dan a «Inventario». Sale de la máquina a PokéAPI una sola vez, para descargar la Pokédex cuando lo pide el usuario (LB-01 a LB-42, ADR-0026, ADR-0046) |
+| `apps.inventory` | «Inventario»: los objetos y los Pokémon que le envía «Lootboxes», sin conectarse a internet (IN-01 a IN-21, ADR-0026, ADR-0046) |
 | Interfaz `shell/` | Disposición, navegación, lanzador, paleta, ajustes, presencia, campana de notificaciones y panel de consolas |
 | Interfaz `platform/` | API pública de interfaz para las mini apps |
 | Interfaz `apps/<id>/` | Una mini app; solo depende de `platform/` (P-18) |

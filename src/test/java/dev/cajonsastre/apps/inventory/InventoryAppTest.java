@@ -25,7 +25,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** «Inventario» por su API, con el buzón real: IN-01 a IN-05 e IN-10 (orden). Datos inventados. */
+/** «Inventario» por su API, con el buzón real: IN-01 a IN-07, IN-10 (orden), IN-14 e IN-15. Datos inventados. */
 class InventoryAppTest {
 
     private static final String ITEMS = "/api/apps/inventory/items";
@@ -74,6 +74,76 @@ class InventoryAppTest {
             out.add(i.get("id").asText() + " " + i.get("rarity").asText() + " ×" + i.get("count").asInt());
         }
         return out;
+    }
+
+    // --- Pokédex ---
+
+    private static String entry(int number, String name, String rarity) {
+        return "{\"number\":" + number + ",\"name\":\"" + name + "\",\"genus\":\"Criatura inventada\","
+                + "\"description\":\"Vive en las pruebas.\",\"types\":[\"Papel\",\"Tinta\"],\"height\":7,\"weight\":69,"
+                + "\"rarity\":\"" + rarity + "\",\"sprite\":\"data:image/png;base64,AAAA\"}";
+    }
+
+    private static String pokemon(int number) {
+        return "{\"id\":\"pokemon-%03d\",\"name\":\"Criatura\",\"rarity\":\"rare\",\"pokemon\":%d}".formatted(number, number);
+    }
+
+    private void pokedex(String... entries) {
+        center.forApp(manifest("lootboxes")).send("inventory", "pokedex",
+                "{\"entries\":[" + String.join(",", entries) + "]}");
+    }
+
+    private JsonNode entries() {
+        return TestApi.json(api.get("/api/apps/inventory/pokedex")).get("entries");
+    }
+
+    @Test
+    void in06_in14_entries_are_listed_by_number_and_a_repeated_one_replaces_the_previous() {
+        assertThat(entries()).isEmpty();
+        pokedex(entry(3, "Tercera", "epic"), entry(1, "Primera", "rare"));
+        pokedex(entry(2, "Segunda", "mythic"), entry(1, "Primera corregida", "rare"));
+        chest("c1", pokemon(1), pokemon(2));
+
+        JsonNode list = entries();
+        assertThat(list).extracting(e -> e.get("number").asInt()).containsExactly(1, 2, 3);
+        assertThat(list.get(0).get("caught").get("name").asText()).isEqualTo("Primera corregida");
+        assertThat(list.get(0).get("caught").get("caughtAt").asText()).isEqualTo("2026-11-21T07:10:00Z");
+        // IN-03: una rareza desconocida es «common».
+        assertThat(list.get(1).get("caught").get("rarity").asText()).isEqualTo("common");
+    }
+
+    @Test
+    void in15_a_missing_pokemon_gives_only_its_number_and_its_sprite() {
+        pokedex(entry(4, "Secreta", "rare"));
+        String body = api.get("/api/apps/inventory/pokedex").body();
+        assertThat(TestApi.json(api.get("/api/apps/inventory/pokedex")).get("entries").get(0).get("caught").isNull()).isTrue();
+        assertThat(body).contains("\"number\":4").contains("\"sprite\"").doesNotContain("Secreta", "rare", "Papel");
+    }
+
+    @Test
+    void in07_a_pokemon_is_not_an_item_and_can_arrive_before_its_entry() {
+        chest("c1", pokemon(7), item("orb-blue", "Orbe azul", "rare"));
+        chest("c2", pokemon(7));
+        assertThat(items()).containsExactly("orb-blue rare ×1");
+        assertThat(entries()).isEmpty();
+
+        pokedex(entry(7, "Séptima", "rare"));
+        assertThat(entries().get(0).get("caught").get("name").asText()).isEqualTo("Séptima");
+    }
+
+    @Test
+    void in04_invalid_entries_and_pokemon_discard_the_whole_message() {
+        pokedex(entry(1, "Primera", "rare"), entry(152, "De otra generación", "rare"));
+        pokedex(entry(1, "", "rare"));
+        pokedex(entry(1, "Primera", "rare").replace("data:image/png;base64,", "https://example.test/"));
+        pokedex(entry(1, "Primera", "rare").replace("\"Papel\",\"Tinta\"", ""));
+        center.forApp(manifest("lootboxes")).send("inventory", "pokedex", "{}");
+        center.forApp(manifest("gestask")).send("inventory", "pokedex", "{\"entries\":[" + entry(1, "Primera", "rare") + "]}");
+        chest("c1", item("orb-blue", "Orbe azul", "rare"), pokemon(152));
+
+        assertThat(entries()).isEmpty();
+        assertThat(items()).isEmpty();
+        assertThat(center.forApp(manifest("inventory")).pending()).isEmpty();
     }
 
     @Test

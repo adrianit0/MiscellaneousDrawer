@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { useMiniApp } from '../../platform';
+import { useAppState, useMiniApp } from '../../platform';
 import styles from './lootboxes.module.css';
 import {
   best,
   chestsLabel,
+  confirmLabel,
   errorMessage,
   ITEM_MS,
+  KINDS,
+  numberLabel,
   rarity,
   SHAKE_MS,
   summarize,
   SUMMARY_MS,
   type Chest,
   type Item,
+  type Kind,
   type Opened,
 } from './types';
 
-/** Lo que se está mostrando: un cofre abierto (LB-22) o el resumen de «Abrir todos» (LB-23). */
-type Shown = { kind: 'one'; opened: Opened } | { kind: 'all'; opened: Opened[] };
+/** Lo que se está mostrando: un cofre abierto (LB-22) o el resumen de «Abrir todos» (LB-23), y como qué tipo se abrió. */
+type Shown = ({ kind: 'one'; opened: Opened } | { kind: 'all'; opened: Opened[] }) & { chest: Kind };
 
 /** LB-24 */
 function reducedMotion(): boolean {
@@ -28,15 +32,38 @@ function lastStep(shown: Shown): number {
   return shown.kind === 'one' ? 1 + shown.opened.items.length : 1;
 }
 
-function Orb({ item }: { item: Item }) {
+/** LB-22, LB-42: una recompensa, con su orbe o su sprite; count, en el resumen (LB-23). */
+function Reward({ item, count }: { item: Item; count?: number }) {
   const r = rarity(item.rarity);
-  return <span className={styles.orb} style={{ '--rarity': r.color } as CSSProperties} aria-hidden="true" />;
+  return (
+    <li className={styles.reward}>
+      {item.sprite ? (
+        <img className={styles.sprite} src={item.sprite} alt="" />
+      ) : (
+        <span className={styles.orb} style={{ '--rarity': r.color } as CSSProperties} aria-hidden="true" />
+      )}
+      <span className={styles.name}>{item.name}</span>
+      <span className={styles.rarity} style={{ color: r.color }}>
+        {r.label}
+      </span>
+      {item.number !== undefined && <span className={styles.detail}>{numberLabel(item.number)}</span>}
+      {count === undefined && item.duplicateOf && <span className={styles.detail}>{item.duplicateOf} repetido</span>}
+      {count !== undefined && <span className={styles.amount}>×{count}</span>}
+    </li>
+  );
 }
 
-/** «Lootboxes» (LB-20 a LB-27): abrir los cofres desbloqueados, con una animación breve que se puede saltar. */
+/**
+ * «Lootboxes» (LB-20 a LB-42): abrir los cofres desbloqueados, como básicos o de Pokémon, con una animación breve que se
+ * puede saltar.
+ */
 export function LootboxesApp() {
   const { api, active, notify } = useMiniApp();
   const [chests, setChests] = useState<Chest[] | null>(null);
+  const [savedKind, setKind] = useAppState<Kind>('kind', 'basic');
+  const kind: Kind = savedKind === 'pokemon' ? 'pokemon' : 'basic';
+  const [pokedex, setPokedex] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
@@ -46,8 +73,9 @@ export function LootboxesApp() {
 
   const load = useCallback(async () => {
     try {
-      const r = await api.get<{ chests: Chest[] }>('/chests');
+      const r = await api.get<{ chests: Chest[]; pokedex: boolean }>('/chests');
       setChests(r.chests);
+      setPokedex(r.pokedex);
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -104,9 +132,9 @@ export function LootboxesApp() {
     if (!next) return;
     setOpening(true);
     try {
-      const opened = await api.post<Opened>(`/chests/${encodeURIComponent(next.id)}/open`);
+      const opened = await api.post<Opened>(`/chests/${encodeURIComponent(next.id)}/open`, { kind });
       setChests((list) => (list ?? []).filter((c) => c.id !== next.id));
-      show({ kind: 'one', opened });
+      show({ kind: 'one', opened, chest: kind });
     } catch (e) {
       notify(errorMessage(e), 'error');
       void load();
@@ -120,9 +148,9 @@ export function LootboxesApp() {
     setConfirmAll(false);
     setOpening(true);
     try {
-      const r = await api.post<{ opened: Opened[] }>('/chests/open-all');
+      const r = await api.post<{ opened: Opened[] }>('/chests/open-all', { kind });
       setChests([]);
-      show({ kind: 'all', opened: r.opened });
+      show({ kind: 'all', opened: r.opened, chest: kind });
     } catch (e) {
       notify(errorMessage(e), 'error');
       void load();
@@ -131,11 +159,26 @@ export function LootboxesApp() {
     }
   };
 
+  /** LB-41 */
+  const download = async () => {
+    setDownloading(true);
+    try {
+      await api.post('/pokedex/download');
+      setPokedex(true);
+    } catch (e) {
+      notify(errorMessage(e), 'error');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const count = chests?.length ?? 0;
-  const disabled = opening || animating || count === 0;
+  const missingPokedex = kind === 'pokemon' && !pokedex;
+  const disabled = opening || animating || count === 0 || missingPokedex;
   const opened = step >= 1;
   const glow = shown ? rarity(best(shown.kind === 'one' ? shown.opened.items : shown.opened.flatMap((o) => o.items))) : null;
   const revealed = shown?.kind === 'one' ? shown.opened.items.slice(0, Math.max(0, step - 1)) : [];
+  const summary = shown?.kind === 'all' ? summarize(shown.opened) : [];
 
   return (
     <div className={styles.app}>
@@ -152,6 +195,16 @@ export function LootboxesApp() {
         <>
           <h2 className={styles.count}>{count > 0 ? chestsLabel(count) : 'No hay cofres para abrir'}</h2>
 
+          <fieldset className={styles.kinds} disabled={opening || animating}>
+            <legend>Tipo de cofre</legend>
+            {KINDS.map((k) => (
+              <label key={k.id} className={styles.kind}>
+                <input type="radio" name="lootboxes-kind" checked={kind === k.id} onChange={() => setKind(k.id)} />
+                {k.label}
+              </label>
+            ))}
+          </fieldset>
+
           <div
             className={styles.stage}
             data-testid="stage"
@@ -160,9 +213,16 @@ export function LootboxesApp() {
             style={glow ? ({ '--rarity': glow.color } as CSSProperties) : undefined}
           >
             <div
-              className={[styles.chest, animating && step === 0 ? styles.shaking : '', shown && opened ? styles.open : '']
+              className={[
+                styles.chest,
+                kind === 'pokemon' ? styles.pokemon : '',
+                animating && step === 0 ? styles.shaking : '',
+                shown && opened ? styles.open : '',
+              ]
                 .filter(Boolean)
                 .join(' ')}
+              data-kind={kind}
+              data-testid="chest"
               aria-hidden="true"
             >
               <span className={styles.lid} />
@@ -175,13 +235,7 @@ export function LootboxesApp() {
           {shown?.kind === 'one' && revealed.length > 0 && (
             <ul className={styles.rewards} aria-label="Recompensas">
               {revealed.map((item, i) => (
-                <li key={i} className={styles.reward}>
-                  <Orb item={item} />
-                  <span className={styles.name}>{item.name}</span>
-                  <span className={styles.rarity} style={{ color: rarity(item.rarity).color }}>
-                    {rarity(item.rarity).label}
-                  </span>
-                </li>
+                <Reward key={i} item={item} />
               ))}
             </ul>
           )}
@@ -192,24 +246,36 @@ export function LootboxesApp() {
                 {shown.opened.length === 1 ? 'Has abierto 1 cofre' : `Has abierto ${shown.opened.length} cofres`}
               </h3>
               <ul className={styles.rewards} aria-label="Resumen">
-                {summarize(shown.opened).map(({ item, count: n }) => (
-                  <li key={item.id} className={styles.reward}>
-                    <Orb item={item} />
-                    <span className={styles.name}>{item.name}</span>
-                    <span className={styles.rarity} style={{ color: rarity(item.rarity).color }}>
-                      {rarity(item.rarity).label}
-                    </span>
-                    <span className={styles.amount}>×{n}</span>
-                  </li>
+                {summary.map(({ item, count: n }) => (
+                  <Reward key={item.id} item={item} count={n} />
                 ))}
               </ul>
+              {shown.chest === 'pokemon' && summary.some(({ item }) => item.number === undefined) && (
+                <p className={styles.muted}>Los orbes son de Pokémon repetidos.</p>
+              )}
             </div>
           )}
 
           {shown && !animating && (
             <p>
-              <a href="#/apps/inventory">Ver inventario</a>
+              {shown.chest === 'pokemon' ? (
+                <a href="#/apps/inventory/pokedex">Ver Pokédex</a>
+              ) : (
+                <a href="#/apps/inventory">Ver inventario</a>
+              )}
             </p>
+          )}
+
+          {missingPokedex && (
+            <div className={styles.download}>
+              <p>
+                El cofre de Pokémon necesita la Pokédex de la primera generación. Se descarga una sola vez de PokéAPI
+                (menos de 1 MB) y se guarda en este equipo.
+              </p>
+              <button type="button" className={styles.primary} disabled={downloading} onClick={() => void download()}>
+                {downloading ? 'Descargando…' : 'Descargar la Pokédex'}
+              </button>
+            </div>
           )}
 
           <div className={styles.actions}>
@@ -248,7 +314,7 @@ export function LootboxesApp() {
           >
             <h2>Abrir todos los cofres</h2>
             <div className={styles.dialogBody}>
-              <p>{count === 1 ? 'Se abrirá 1 cofre.' : `Se abrirán ${count} cofres.`}</p>
+              <p>{confirmLabel(count, kind)}</p>
               <div className={styles.dialogActions}>
                 <button type="button" onClick={() => setConfirmAll(false)}>
                   Cancelar
