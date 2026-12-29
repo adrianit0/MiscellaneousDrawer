@@ -60,6 +60,115 @@
   box-shadow: 0 0 12px color-mix(in srgb, var(--rarity) 50%, transparent);
 }
 
+/* IN-10: el token, una moneda. */
+.token {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border: 3px solid color-mix(in srgb, var(--orange) 60%, black);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--orange) 0 38%, color-mix(in srgb, var(--orange) 60%, black) 38% 48%, var(--orange) 48%);
+}
+
+/* IN-10: una ball: la mitad de arriba de su color, la banda y el botón. */
+.ball {
+  --top: var(--error);
+  --bottom: var(--text);
+  --line: var(--bg);
+  position: relative;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--top) 0 44%, var(--line) 44% 56%, var(--bottom) 56%);
+}
+
+.ball::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 6px;
+  height: 6px;
+  margin: auto;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.ball[data-ball='ball-super'] {
+  --top: var(--blue);
+}
+
+.ball[data-ball='ball-ultra'] {
+  --top: var(--gold);
+}
+
+.ball[data-ball='ball-luxury'] {
+  --top: var(--bg);
+  --bottom: var(--bg);
+  --line: var(--orange);
+}
+
+.ball[data-ball='ball-master'] {
+  --top: var(--violet);
+}
+
+/* IN-10: un cofre: la tapa, el cuerpo y el cierre. */
+.chest {
+  --lid: var(--orange);
+  --base: var(--orange);
+  position: relative;
+  box-sizing: border-box;
+  width: 48px;
+  height: 40px;
+  border: 2px solid color-mix(in srgb, var(--lid) 55%, black);
+  border-radius: 16px 16px 4px 4px;
+  background: linear-gradient(180deg, var(--lid) 0 38%, color-mix(in srgb, var(--lid) 55%, black) 38% 44%, color-mix(in srgb, var(--base) 85%, black) 44%);
+}
+
+.chest::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  width: 8px;
+  height: 10px;
+  margin-left: -4px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+
+.chest:not([data-chest='basic']) {
+  --base: var(--text);
+}
+
+.chest[data-chest='pokemon'] {
+  --lid: var(--error);
+}
+
+.chest:not([data-chest='basic'])::after {
+  width: 6px;
+  height: 6px;
+  margin-left: -5px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.small {
+  width: 20px;
+  height: 20px;
+  border-width: 1px;
+  flex: none;
+}
+
+.small.ball::after {
+  width: 3px;
+  height: 3px;
+  border-width: 2px;
+}
+
 .name {
   font-weight: 600;
   text-align: center;
@@ -72,6 +181,104 @@
 .count {
   font-family: var(--font-mono);
   font-size: 16px;
+}
+
+.detail {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* IN-10, IN-22: un grupo de objetos o de productos. */
+.group header {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.group h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* IN-22 */
+.balance {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.balance li,
+.price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.opening {
+  margin: 0;
+}
+
+.shop {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.product {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  align-items: start;
+  justify-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-self: stretch;
+  gap: 4px;
+}
+
+.about .name,
+.about .detail {
+  text-align: left;
+}
+
+.buttons {
+  grid-column: 1 / -1;
+  align-self: end;
+  justify-self: stretch;
+  display: flex;
+  gap: 8px;
+}
+
+.buttons button {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* IN-12: las fechas, al pasar el ratón o con el foco. */
@@ -161,6 +368,11 @@
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+.dialog > h2 {
+  margin: 0;
+  font-size: 16px;
 }
 
 .dialogHead h2 {

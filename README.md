@@ -13,7 +13,7 @@ Mini apps:
 - **Registrar trabajo** registra en Jira Cloud el tiempo que dedicas a un ticket, a través de una extensión de tu Chrome (ver «Registrar trabajo»).
 - **Reenviar PR** vuelve a pedir en Bitbucket los PR de corrección que se rechazaron al cerrar una versión, con sus commits sobre la rama `hotfix` nueva (ver «Reenviar PR»).
 - **Seguimiento de PR** lleva la cuenta de lo que falta en cada uno de tus PR abiertos de Bitbucket Cloud: CR automático, Sonar, CR manual, QA y demo (ver «Seguimiento de PR»).
-- **Lootboxes** e **Inventario**, en «Ocio», son un rato de descanso para la Daily: cofres que se consiguen con los PE cerrados en «Gestask», y los objetos y los Pokémon que salen de ellos (ver «Ocio»).
+- **Lootboxes** e **Inventario**, en «Ocio», son un rato de descanso para la Daily: los PE cerrados en «Gestask» dan tokens, que se cambian por cofres con orbes o con los 151 Pokémon de la primera generación (ver «Ocio»).
 
 ## Uso
 
@@ -170,11 +170,16 @@ Para no perder la cuenta de lo que falta en cada PR cuando tienes muchos abierto
 
 Dos mini apps para despejarse unos minutos durante la Daily, sin que interfieran en el trabajo. Todo cabe en 20 minutos al día como mucho.
 
-- **Lootboxes**: cada PE cerrado en «Gestask» da un cofre, hasta 8 al día. Los PE de un día son los que muestra su calendario, y llegan cuando se abre «Gestask» en Cajón de sastre: cuentan también las tareas cerradas desde la web. Los cofres de un día se desbloquean a las 8:00 del día siguiente y no caducan. Hasta entonces no se ven: conseguir uno no se anuncia en ningún sitio.
-- Al abrir un cofre eliges su tipo. El **básico** da de 1 a 3 orbes: blanco (80 %), verde (16 %), azul (3,2 %), morado (0,65 %) o dorado (0,15 %).
-- El **de Pokémon** da de 1 a 3 de los 151 de la primera generación, repartidos en cinco rarezas con esas mismas probabilidades. Uno repetido se cambia por el orbe de su rareza. La primera vez hay que pulsar «Descargar la Pokédex»: los datos, en español, y las imágenes salen de [PokéAPI](https://pokeapi.co) y se guardan en tu equipo.
-- «Abrir» muestra una animación de 3 s como mucho, que se salta pulsando o con Enter, Espacio o Esc; «Abrir todos» los abre de una vez y resume lo obtenido. Solo cuentan los días desde que se abrió «Lootboxes» por primera vez.
-- **Inventario**: en «Objetos», los orbes conseguidos, con cuántos hay de cada uno, del más raro al más común. En «Pokédex», los 151 en orden numérico: los que te faltan se ven como una silueta gris con «???», y al pulsar uno conseguido se abre su ficha.
+- **Tokens**: cada PE cerrado en «Gestask» da uno, hasta 8 al día. Los PE de un día son los que muestra su calendario, y llegan cuando se abre «Gestask» en Cajón de sastre: cuentan también las tareas cerradas desde la web. Los de un día se desbloquean a las 8:00 del día siguiente y no caducan. Hasta entonces se ven bloqueados en «Inventario», y no se anuncian en ningún otro sitio.
+- **Inventario**: en «Objetos», los tokens, los cofres sin abrir, las balls y los orbes. En «Pokédex», los 151 en orden numérico: los que te faltan se ven como una silueta gris con «???», y al pulsar uno conseguido se abre su ficha.
+- **Tienda**, dentro de «Inventario»:
+  - Un token compra un **cofre de orbes** o un **cofre de Pokémon** de la primera generación.
+  - Cinco balls iguales compran el **cofre especial** de su rareza, que da un Pokémon de esa rareza que te falta. Solo se pueden comprar tantos como te falten.
+  - Tres balls iguales se canjean por una de la rareza siguiente.
+- **Lootboxes** abre los cofres que tienes en el inventario, por tipo. El de orbes da de 1 a 3: blanco (80 %), verde (16 %), azul (3,2 %), morado (0,65 %) o dorado (0,15 %). El de Pokémon da de 1 a 3, repartidos en cinco rarezas con esas mismas probabilidades.
+- Un Pokémon **repetido** se cambia, a partes iguales, por un orbe o por una ball de su rareza: Poké Ball (común), Super Ball (poco común), Ultra Ball (raro), Lujo Ball (épico) o Master Ball (legendario).
+- Los cofres de Pokémon necesitan la Pokédex: la primera vez hay que pulsar «Descargar la Pokédex» en «Lootboxes». Los datos, en español, y las imágenes salen de [PokéAPI](https://pokeapi.co) y se guardan en tu equipo.
+- «Abrir» muestra una animación de 3 s como mucho, que se salta pulsando o con Enter, Espacio o Esc; «Abrir todos» abre de una vez los del tipo elegido y resume lo obtenido.
 
 ## Requisitos
 

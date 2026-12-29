@@ -26,12 +26,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** GT-120: los PE cerrados del calendario pasan a «Lootboxes» sin cambiar la respuesta (ADR-0026). Datos inventados. */
+/** GT-120: los PE cerrados del calendario pasan a «Inventario» sin cambiar la respuesta (ADR-0047). Datos inventados. */
 class EffortPointsTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String BASE = "/api/apps/gestask";
-    private static final AppManifest LOOTBOXES = new AppManifest("lootboxes", "Lootboxes", "Prueba", "app",
+    private static final AppManifest INVENTORY = new AppManifest("inventory", "Inventario", "Prueba", "app",
             AppColor.ORANGE, AppCategory.LEISURE, List.of(), false);
 
     @TempDir
@@ -99,7 +99,7 @@ class EffortPointsTest {
     }
 
     private List<String> received() {
-        return center.forApp(LOOTBOXES).pending().stream()
+        return center.forApp(INVENTORY).pending().stream()
                 .peek(m -> assertThat(m.sender()).isEqualTo("gestask"))
                 .peek(m -> assertThat(m.type()).isEqualTo("effort-points"))
                 .map(Message::content).toList();

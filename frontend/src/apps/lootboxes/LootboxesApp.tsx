@@ -6,6 +6,7 @@ import {
   chestsLabel,
   confirmLabel,
   errorMessage,
+  groups,
   ITEM_MS,
   KINDS,
   numberLabel,
@@ -19,7 +20,7 @@ import {
   type Opened,
 } from './types';
 
-/** Lo que se está mostrando: un cofre abierto (LB-22) o el resumen de «Abrir todos» (LB-23), y como qué tipo se abrió. */
+/** Lo que se está mostrando: un cofre abierto (LB-22) o el resumen de «Abrir todos» (LB-23), y de qué tipo era. */
 type Shown = ({ kind: 'one'; opened: Opened } | { kind: 'all'; opened: Opened[] }) & { chest: Kind };
 
 /** LB-24 */
@@ -32,13 +33,15 @@ function lastStep(shown: Shown): number {
   return shown.kind === 'one' ? 1 + shown.opened.items.length : 1;
 }
 
-/** LB-22, LB-42: una recompensa, con su orbe o su sprite; count, en el resumen (LB-23). */
+/** LB-22, LB-42: una recompensa, con su orbe, su ball o su sprite; count, en el resumen (LB-23). */
 function Reward({ item, count }: { item: Item; count?: number }) {
   const r = rarity(item.rarity);
   return (
     <li className={styles.reward}>
       {item.sprite ? (
         <img className={styles.sprite} src={item.sprite} alt="" />
+      ) : item.id.startsWith('ball-') ? (
+        <span className={styles.ball} data-ball={item.id} aria-hidden="true" />
       ) : (
         <span className={styles.orb} style={{ '--rarity': r.color } as CSSProperties} aria-hidden="true" />
       )}
@@ -54,14 +57,13 @@ function Reward({ item, count }: { item: Item; count?: number }) {
 }
 
 /**
- * «Lootboxes» (LB-20 a LB-42): abrir los cofres desbloqueados, como básicos o de Pokémon, con una animación breve que se
- * puede saltar.
+ * «Lootboxes» (LB-20 a LB-42): abrir los cofres comprados en la Tienda de «Inventario», por tipo, con una animación
+ * breve que se puede saltar.
  */
 export function LootboxesApp() {
   const { api, active, notify } = useMiniApp();
   const [chests, setChests] = useState<Chest[] | null>(null);
-  const [savedKind, setKind] = useAppState<Kind>('kind', 'basic');
-  const kind: Kind = savedKind === 'pokemon' ? 'pokemon' : 'basic';
+  const [savedKind, setKind] = useAppState<string>('kind', 'basic');
   const [pokedex, setPokedex] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,18 +123,23 @@ export function LootboxesApp() {
     if (confirmAll) confirmRef.current?.querySelector<HTMLElement>('button[data-primary]')?.focus();
   }, [confirmAll]);
 
+  // LB-28: el último elegido o, si no quedan, el primero.
+  const available = groups(chests ?? []);
+  const selected = available.find((g) => g.kind.id === savedKind) ?? available[0];
+  const kind = selected?.kind;
+
   const show = (next: Shown) => {
     setStep(0);
     setShown(next);
   };
 
-  /** LB-21: el más antiguo. */
+  /** LB-21: el más antiguo del tipo elegido. */
   const openNext = async () => {
-    const next = chests?.[0];
-    if (!next) return;
+    const next = chests?.find((c) => c.kind === kind?.id);
+    if (!next || !kind) return;
     setOpening(true);
     try {
-      const opened = await api.post<Opened>(`/chests/${encodeURIComponent(next.id)}/open`, { kind });
+      const opened = await api.post<Opened>(`/chests/${encodeURIComponent(next.id)}/open`);
       setChests((list) => (list ?? []).filter((c) => c.id !== next.id));
       show({ kind: 'one', opened, chest: kind });
     } catch (e) {
@@ -146,10 +153,11 @@ export function LootboxesApp() {
   /** LB-23 */
   const openAll = async () => {
     setConfirmAll(false);
+    if (!kind) return;
     setOpening(true);
     try {
-      const r = await api.post<{ opened: Opened[] }>('/chests/open-all', { kind });
-      setChests([]);
+      const r = await api.post<{ opened: Opened[] }>('/chests/open-all', { kind: kind.id });
+      setChests((list) => (list ?? []).filter((c) => c.kind !== kind.id));
       show({ kind: 'all', opened: r.opened, chest: kind });
     } catch (e) {
       notify(errorMessage(e), 'error');
@@ -172,13 +180,18 @@ export function LootboxesApp() {
     }
   };
 
-  const count = chests?.length ?? 0;
-  const missingPokedex = kind === 'pokemon' && !pokedex;
-  const disabled = opening || animating || count === 0 || missingPokedex;
+  const total = chests?.length ?? 0;
+  const count = selected?.count ?? 0;
+  const disabled = opening || animating || !kind || (kind.id !== 'basic' && !pokedex);
+  // LB-25: con un resultado a la vista, el cofre del que salió.
+  const drawn = shown?.chest ?? kind ?? KINDS[0];
   const opened = step >= 1;
   const glow = shown ? rarity(best(shown.kind === 'one' ? shown.opened.items : shown.opened.flatMap((o) => o.items))) : null;
   const revealed = shown?.kind === 'one' ? shown.opened.items.slice(0, Math.max(0, step - 1)) : [];
   const summary = shown?.kind === 'all' ? summarize(shown.opened) : [];
+  const items = shown?.kind === 'one' ? shown.opened.items : summary.map((s) => s.item);
+  // LB-40, LB-42: un cofre especial solo da balls si ya no faltaba ninguno.
+  const refunded = shown?.chest.rarity !== undefined && items.some((i) => i.number === undefined);
 
   return (
     <div className={styles.app}>
@@ -193,17 +206,24 @@ export function LootboxesApp() {
       {!chests && !error && <p className={styles.muted}>Cargando…</p>}
       {chests && (
         <>
-          <h2 className={styles.count}>{count > 0 ? chestsLabel(count) : 'No hay cofres para abrir'}</h2>
+          <h2 className={styles.count}>{total > 0 ? chestsLabel(total) : 'No hay cofres para abrir'}</h2>
 
-          <fieldset className={styles.kinds} disabled={opening || animating}>
-            <legend>Tipo de cofre</legend>
-            {KINDS.map((k) => (
-              <label key={k.id} className={styles.kind}>
-                <input type="radio" name="lootboxes-kind" checked={kind === k.id} onChange={() => setKind(k.id)} />
-                {k.label}
-              </label>
-            ))}
-          </fieldset>
+          {available.length > 0 && (
+            <fieldset className={styles.kinds} disabled={opening || animating}>
+              <legend>Tipo de cofre</legend>
+              {available.map((g) => (
+                <label key={g.kind.id} className={styles.kind}>
+                  <input
+                    type="radio"
+                    name="lootboxes-kind"
+                    checked={g === selected}
+                    onChange={() => setKind(g.kind.id)}
+                  />
+                  {g.kind.label} ×{g.count}
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           <div
             className={styles.stage}
@@ -215,13 +235,14 @@ export function LootboxesApp() {
             <div
               className={[
                 styles.chest,
-                kind === 'pokemon' ? styles.pokemon : '',
+                drawn.id === 'basic' ? '' : styles.pokemon,
                 animating && step === 0 ? styles.shaking : '',
                 shown && opened ? styles.open : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
-              data-kind={kind}
+              data-kind={drawn.id}
+              style={drawn.rarity ? ({ '--lid': rarity(drawn.rarity).color } as CSSProperties) : undefined}
               data-testid="chest"
               aria-hidden="true"
             >
@@ -250,26 +271,30 @@ export function LootboxesApp() {
                   <Reward key={item.id} item={item} count={n} />
                 ))}
               </ul>
-              {shown.chest === 'pokemon' && summary.some(({ item }) => item.number === undefined) && (
-                <p className={styles.muted}>Los orbes son de Pokémon repetidos.</p>
+              {shown.chest.id === 'pokemon' && items.some((i) => i.number === undefined) && (
+                <p className={styles.muted}>Los orbes y las balls son de Pokémon repetidos.</p>
               )}
             </div>
           )}
 
+          {shown && !animating && refunded && (
+            <p className={styles.muted}>Ya tenías todos los Pokémon de esa rareza: recuperas las balls.</p>
+          )}
+
           {shown && !animating && (
             <p>
-              {shown.chest === 'pokemon' ? (
-                <a href="#/apps/inventory/pokedex">Ver Pokédex</a>
-              ) : (
+              {shown.chest.id === 'basic' ? (
                 <a href="#/apps/inventory">Ver inventario</a>
+              ) : (
+                <a href="#/apps/inventory/pokedex">Ver Pokédex</a>
               )}
             </p>
           )}
 
-          {missingPokedex && (
+          {!pokedex && (
             <div className={styles.download}>
               <p>
-                El cofre de Pokémon necesita la Pokédex de la primera generación. Se descarga una sola vez de PokéAPI
+                Los cofres de Pokémon necesitan la Pokédex de la primera generación. Se descarga una sola vez de PokéAPI
                 (menos de 1 MB) y se guarda en este equipo.
               </p>
               <button type="button" className={styles.primary} disabled={downloading} onClick={() => void download()}>
@@ -287,16 +312,16 @@ export function LootboxesApp() {
             </button>
           </div>
 
-          {count === 0 && (
+          {total === 0 && (
             <p className={styles.muted}>
-              No hay cofres para abrir. Se consiguen con los PE cerrados en Gestask y se abren desde las 8:00 del día
-              siguiente.
+              No hay cofres para abrir. Se compran con tokens en la Tienda del inventario.{' '}
+              <a href="#/apps/inventory/shop">Ir a la Tienda</a>
             </p>
           )}
         </>
       )}
 
-      {confirmAll && (
+      {confirmAll && kind && (
         <div className={styles.overlay}>
           <div
             ref={confirmRef}

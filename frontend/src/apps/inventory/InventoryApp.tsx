@@ -3,14 +3,16 @@ import { useMiniApp } from '../../platform';
 import styles from './inventory.module.css';
 import { Items } from './Items';
 import { Pokedex } from './Pokedex';
+import { Shop } from './Shop';
 
 /** IN-13 */
 const SECTIONS = [
   { path: '', label: 'Objetos' },
   { path: '/pokedex', label: 'Pokédex' },
+  { path: '/shop', label: 'Tienda' },
 ];
 
-/** «Inventario» (IN-10 a IN-21): los objetos conseguidos en los cofres y la Pokédex. */
+/** «Inventario» (IN-10 a IN-25): los tokens, los cofres y los objetos, la Pokédex y la Tienda. */
 export function InventoryApp() {
   const { path, navigate, setSubtitle } = useMiniApp();
   const section = SECTIONS.find((s) => s.path === path) ?? SECTIONS[0];
@@ -29,7 +31,7 @@ export function InventoryApp() {
           </button>
         ))}
       </nav>
-      {section.path === '/pokedex' ? <Pokedex /> : <Items />}
+      {section.path === '/pokedex' ? <Pokedex /> : section.path === '/shop' ? <Shop /> : <Items />}
     </div>
   );
 }

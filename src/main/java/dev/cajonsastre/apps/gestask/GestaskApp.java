@@ -18,7 +18,7 @@ import java.util.Map;
  * «Gestask» (GT-01 a GT-114, ADR-0020, ADR-0022): la versión web de Gestask dentro de Cajón de sastre, sobre el
  * mismo Supabase.
  * El servidor solo guarda la conexión, mantiene la sesión y reenvía una lista cerrada de Edge Functions sin
- * interpretarlas. Las únicas excepciones son los PE del calendario, que pasa a «Lootboxes» (GT-120, ADR-0026), y los
+ * interpretarlas. Las únicas excepciones son los PE del calendario, que pasa a «Inventario» (GT-120, ADR-0047), y los
  * tickets de las tareas, que pasa a «Tableros Jira» (GT-121, ADR-0030). Sin base de datos propia.
  */
 public final class GestaskApp implements MiniApp {

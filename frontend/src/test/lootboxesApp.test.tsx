@@ -1,7 +1,17 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import { LootboxesApp } from '../apps/lootboxes/LootboxesApp';
-import { best, ITEM_MS, SHAKE_MS, summarize, SUMMARY_MS, type Chest, type Opened } from '../apps/lootboxes/types';
+import {
+  best,
+  confirmLabel,
+  ITEM_MS,
+  KINDS,
+  SHAKE_MS,
+  summarize,
+  SUMMARY_MS,
+  type Chest,
+  type Opened,
+} from '../apps/lootboxes/types';
 import { createAppApi } from '../platform/appApi';
 import { installFakeServer, resetShell, type Call, type FakeServer } from './fakeServer';
 import { InApp, testContext } from './miniApp';
@@ -15,6 +25,7 @@ const GOLD = { id: 'orb-gold', name: 'Orbe dorado', rarity: 'legendary' };
 const SPRITE = 'data:image/png;base64,AAAA';
 const CREATURE = { id: 'pokemon-025', name: 'Criatura 25', rarity: 'rare', number: 25, sprite: SPRITE };
 const REPEATED = { ...WHITE, duplicateOf: 'Criatura 10' };
+const BALL = { id: 'ball-ultra', name: 'Ultra Ball', rarity: 'rare' };
 
 interface Backend {
   chests: Chest[];
@@ -47,8 +58,11 @@ function route(call: Call): { status?: number; body?: unknown } | undefined {
     return { status: 409, body: { code: 'chest_opened', message: 'El cofre ya está abierto', details: null } };
   }
   if (path === '/chests/open-all' && call.method === 'POST') {
-    const opened = backend.chests.map((c) => ({ chest: c.id, items: backend.rewards[c.id] ?? [WHITE] }));
-    backend.chests = [];
+    const { kind } = call.body as { kind: string };
+    const opened = backend.chests
+      .filter((c) => c.kind === kind)
+      .map((c) => ({ chest: c.id, items: backend.rewards[c.id] ?? [WHITE] }));
+    backend.chests = backend.chests.filter((c) => c.kind !== kind);
     return { body: { opened } };
   }
   const match = /^\/chests\/([^/]+)\/open$/.exec(path);
@@ -93,14 +107,14 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
   backend = {
     chests: [
-      { id: 'c1', earnedOn: '2026-11-20' },
-      { id: 'c2', earnedOn: '2026-11-20' },
-      { id: 'c3', earnedOn: '2026-11-21' },
+      { id: 'c1', kind: 'basic' },
+      { id: 'c2', kind: 'basic' },
+      { id: 'c3', kind: 'basic' },
     ],
     rewards: { c1: [WHITE, GOLD], c2: [GREEN], c3: [WHITE, WHITE, GREEN] },
     failOpen: false,
     failList: false,
-    pokedex: false,
+    pokedex: true,
     failDownload: false,
   };
   server = installFakeServer({ appRoutes: route });
@@ -117,7 +131,9 @@ describe('LB-20 pantalla', () => {
   it('LB-20: sin cofres, lo dice y desactiva los botones', async () => {
     backend.chests = [];
     render(<Harness />);
-    expect(await screen.findByText(/No hay cofres para abrir\. Se consiguen con los PE cerrados en Gestask/)).toBeTruthy();
+    expect(await screen.findByText(/No hay cofres para abrir\. Se compran con tokens en la Tienda del inventario\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ir a la Tienda' }).getAttribute('href')).toBe('#/apps/inventory/shop');
+    expect(screen.queryByRole('group', { name: 'Tipo de cofre' })).toBeNull();
     expect(button('Abrir').disabled).toBe(true);
     expect(button('Abrir todos (0)').disabled).toBe(true);
   });
@@ -135,7 +151,7 @@ describe('LB-20 pantalla', () => {
     const view = render(<Harness />);
     await screen.findByRole('heading', { name: '3 cofres para abrir' });
     view.rerender(<Harness active={false} />);
-    backend.chests = [{ id: 'c9', earnedOn: '2026-11-22' }];
+    backend.chests = [{ id: 'c9', kind: 'basic' }];
     view.rerender(<Harness active />);
     expect(await screen.findByRole('heading', { name: '1 cofre para abrir' })).toBeTruthy();
     expect(server.callsTo('GET', `${BASE}/chests`)).toHaveLength(2);
@@ -149,7 +165,6 @@ describe('LB-21 y LB-22 abrir un cofre', () => {
     fireEvent.click(button('Abrir'));
     await waitFor(() => expect(opens()).toHaveLength(1));
     expect(opens()[0].url).toBe(`${BASE}/chests/c1/open`);
-    expect(opens()[0].body).toEqual({ kind: 'basic' });
     // Mientras dura la animación, no se puede abrir otro.
     expect(await screen.findByText('Pulsa para saltar la animación')).toBeTruthy();
     expect(button('Abrir').disabled).toBe(true);
@@ -225,7 +240,7 @@ describe('LB-23 abrir todos', () => {
     await screen.findByRole('heading', { name: '3 cofres para abrir' });
     fireEvent.click(button('Abrir todos (3)'));
     const dialog = screen.getByRole('alertdialog', { name: 'Abrir todos los cofres' });
-    expect(dialog.textContent).toContain('Se abrirán 3 cofres básicos.');
+    expect(dialog.textContent).toContain('Se abrirán 3 cofres de orbes.');
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.queryByRole('alertdialog')).toBeNull();
     fireEvent.click(button('Abrir todos (3)'));
@@ -257,42 +272,69 @@ describe('LB-23 abrir todos', () => {
   });
 });
 
-describe('LB-28 a LB-42 cofre de Pokémon', () => {
+describe('LB-28 a LB-42 tipos de cofre', () => {
   const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+  const radios = () => screen.getAllByRole('radio').map((r) => r.closest('label')?.textContent);
+  const link = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
 
-  async function choosePokemon() {
+  beforeEach(() => {
+    reduce = true;
+    backend.chests = [
+      { id: 'e1', kind: 'special-epic' },
+      { id: 'p1', kind: 'pokemon' },
+      { id: 'b1', kind: 'basic' },
+      { id: 'p2', kind: 'pokemon' },
+    ];
+    backend.rewards = { p1: [CREATURE, REPEATED], p2: [{ ...BALL, duplicateOf: 'Criatura 25' }], e1: [CREATURE], b1: [GREEN] };
+  });
+
+  async function start(kind?: string) {
+    if (kind) server.appStates.lootboxes = { kind };
     render(<Harness />);
-    await screen.findByRole('heading', { name: '3 cofres para abrir' });
-    fireEvent.click(radio('Pokémon'));
+    await screen.findByRole('heading', { name: '4 cofres para abrir' });
   }
 
-  it('LB-28: empieza en «Básico», y el cofre dibujado cambia con el tipo elegido', async () => {
-    await act(async () => void render(<Harness />));
-    expect(radio('Básico').checked).toBe(true);
+  it('LB-28: una opción por cada tipo que hay, con cuántos, y el cofre dibujado cambia con la elegida', async () => {
+    await start();
+    expect(radios()).toEqual(['Orbes ×1', 'Pokémon ×2', 'Especial épico ×1']);
+    expect(radio('Orbes ×1').checked).toBe(true);
     expect(screen.getByTestId('chest').dataset.kind).toBe('basic');
-    fireEvent.click(radio('Pokémon'));
-    expect(radio('Pokémon').checked).toBe(true);
-    expect(screen.getByTestId('chest').dataset.kind).toBe('pokemon');
+    fireEvent.click(radio('Especial épico ×1'));
+    expect(radio('Especial épico ×1').checked).toBe(true);
+    expect(screen.getByTestId('chest').dataset.kind).toBe('special-epic');
+    fireEvent.click(radio('Pokémon ×2'));
+    expect(button('Abrir todos (2)')).toBeTruthy();
   });
 
-  it('LB-28: recuerda el último tipo elegido', async () => {
-    server.appStates.lootboxes = { kind: 'pokemon' };
-    render(<Harness />);
-    await screen.findByRole('heading', { name: '3 cofres para abrir' });
-    await waitFor(() => expect(radio('Pokémon').checked).toBe(true));
+  it('LB-28: recuerda el último tipo elegido y, si no quedan, elige el primero', async () => {
+    await start('special-epic');
+    await waitFor(() => expect(radio('Especial épico ×1').checked).toBe(true));
+    fireEvent.click(button('Abrir'));
+    await waitFor(() => expect(radios()).toEqual(['Orbes ×1', 'Pokémon ×2']));
+    expect(radio('Orbes ×1').checked).toBe(true);
+    // LB-25: con el resultado a la vista sigue dibujado el que se abrió.
+    expect(screen.getByTestId('chest').dataset.kind).toBe('special-epic');
   });
 
-  it('LB-41: sin la Pokédex no se abre nada hasta descargarla', async () => {
-    await choosePokemon();
+  it('LB-21: «Abrir» abre el más antiguo del tipo elegido', async () => {
+    await start('pokemon');
+    await waitFor(() => expect(radio('Pokémon ×2').checked).toBe(true));
+    fireEvent.click(button('Abrir'));
+    await waitFor(() => expect(opens()).toHaveLength(1));
+    expect(opens()[0].url).toBe(`${BASE}/chests/p1/open`);
+  });
+
+  it('LB-41: sin la Pokédex solo se abren los de orbes hasta descargarla', async () => {
+    backend.pokedex = false;
+    await start();
     expect(screen.getByText(/Se descarga una sola vez de PokéAPI/)).toBeTruthy();
-    expect(button('Abrir').disabled).toBe(true);
-    expect(button('Abrir todos (3)').disabled).toBe(true);
-    // El básico sigue disponible.
-    fireEvent.click(radio('Básico'));
     expect(button('Abrir').disabled).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Descargar la Pokédex' })).toBeNull();
+    for (const name of ['Pokémon ×2', 'Especial épico ×1']) {
+      fireEvent.click(radio(name));
+      expect(button('Abrir').disabled).toBe(true);
+      expect(button(/^Abrir todos/).disabled).toBe(true);
+    }
 
-    fireEvent.click(radio('Pokémon'));
     fireEvent.click(button('Descargar la Pokédex'));
     expect(button('Descargando…').disabled).toBe(true);
     await waitFor(() => expect(button('Abrir').disabled).toBe(false));
@@ -301,46 +343,69 @@ describe('LB-28 a LB-42 cofre de Pokémon', () => {
   });
 
   it('LB-41: si la descarga falla, avisa y se puede repetir', async () => {
+    backend.pokedex = false;
     backend.failDownload = true;
-    await choosePokemon();
+    await start();
     fireEvent.click(button('Descargar la Pokédex'));
     await waitFor(() => expect(notices).toEqual([{ text: 'No hay contacto con PokéAPI', kind: 'error' }]));
     expect(button('Descargar la Pokédex').disabled).toBe(false);
-    expect(button('Abrir').disabled).toBe(true);
   });
 
   it('LB-42: muestra el Pokémon con su sprite y su número, y el repetido como orbe', async () => {
-    reduce = true;
-    backend.pokedex = true;
-    backend.rewards.c1 = [CREATURE, REPEATED];
-    await choosePokemon();
+    await start('pokemon');
+    await waitFor(() => expect(radio('Pokémon ×2').checked).toBe(true));
     fireEvent.click(button('Abrir'));
     await waitFor(() => expect(rewards()).toEqual(['Criatura 25RaroN.º 025', 'Orbe blancoComúnCriatura 10 repetido']));
-    expect(opens()[0].body).toEqual({ kind: 'pokemon' });
     const images = screen.getByRole('list', { name: 'Recompensas' }).querySelectorAll('img');
     expect([...images].map((i) => i.getAttribute('src'))).toEqual([SPRITE]);
     // LB-25
-    expect(screen.getByRole('link', { name: 'Ver Pokédex' }).getAttribute('href')).toBe('#/apps/inventory/pokedex');
+    expect(link('Ver Pokédex')).toBe('#/apps/inventory/pokedex');
     expect(screen.queryByRole('link', { name: 'Ver inventario' })).toBeNull();
   });
 
-  it('LB-23, LB-42: «Abrir todos» dice el tipo y que los orbes son de repetidos', async () => {
-    reduce = true;
-    backend.pokedex = true;
-    backend.rewards = { c1: [CREATURE], c2: [REPEATED], c3: [{ ...WHITE, duplicateOf: 'Criatura 25' }] };
-    await choosePokemon();
-    fireEvent.click(button('Abrir todos (3)'));
+  it('LB-23, LB-42: «Abrir todos» abre solo los del tipo y dice que los orbes y las balls son de repetidos', async () => {
+    await start('pokemon');
+    await waitFor(() => expect(radio('Pokémon ×2').checked).toBe(true));
+    fireEvent.click(button('Abrir todos (2)'));
     const dialog = screen.getByRole('alertdialog');
-    expect(dialog.textContent).toContain('Se abrirán 3 cofres de Pokémon.');
+    expect(dialog.textContent).toContain('Se abrirán 2 cofres de Pokémon.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Abrir todos' }));
-    await waitFor(() => expect(rewards('Resumen')).toEqual(['Criatura 25RaroN.º 025×1', 'Orbe blancoComún×2']));
+    await waitFor(() =>
+      expect(rewards('Resumen')).toEqual(['Criatura 25RaroN.º 025×1', 'Ultra BallRaro×1', 'Orbe blancoComún×1']),
+    );
     expect(opens()[0].body).toEqual({ kind: 'pokemon' });
-    expect(screen.getByText('Los orbes son de Pokémon repetidos.')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Resumen' }).querySelector('[data-ball="ball-ultra"]')).toBeTruthy();
+    expect(screen.getByText('Los orbes y las balls son de Pokémon repetidos.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '2 cofres para abrir' })).toBeTruthy();
+  });
+
+  it('LB-40, LB-42: un especial sin nada que falte devuelve las balls y lo dice', async () => {
+    backend.rewards.e1 = Array(5).fill({ id: 'ball-luxury', name: 'Lujo Ball', rarity: 'epic' });
+    await start('special-epic');
+    await waitFor(() => expect(radio('Especial épico ×1').checked).toBe(true));
+    fireEvent.click(button('Abrir'));
+    await waitFor(() => expect(rewards()).toEqual(Array(5).fill('Lujo BallÉpico')));
+    expect(screen.getByText('Ya tenías todos los Pokémon de esa rareza: recuperas las balls.')).toBeTruthy();
+  });
+
+  it('LB-39, LB-42: un especial que da su Pokémon no habla de balls', async () => {
+    await start('special-epic');
+    await waitFor(() => expect(radio('Especial épico ×1').checked).toBe(true));
+    fireEvent.click(button('Abrir'));
+    await waitFor(() => expect(rewards()).toEqual(['Criatura 25RaroN.º 025']));
+    expect(screen.queryByText(/recuperas las balls/)).toBeNull();
+  });
+
+  it('LB-23: dice en plural cada tipo de cofre', () => {
+    const labels = KINDS.map((k) => `${confirmLabel(1, k)} ${confirmLabel(2, k)}`);
+    expect(labels[0]).toBe('Se abrirá 1 cofre de orbes. Se abrirán 2 cofres de orbes.');
+    expect(labels[3]).toBe('Se abrirá 1 cofre especial poco común. Se abrirán 2 cofres especiales poco comunes.');
+    expect(labels[6]).toBe('Se abrirá 1 cofre especial legendario. Se abrirán 2 cofres especiales legendarios.');
   });
 
   it('LB-28: el tipo no se puede cambiar durante la animación', async () => {
-    render(<Harness />);
-    await screen.findByRole('heading', { name: '3 cofres para abrir' });
+    reduce = false;
+    await start();
     fireEvent.click(button('Abrir'));
     await screen.findByText('Pulsa para saltar la animación');
     expect((screen.getByRole('group', { name: 'Tipo de cofre' }) as HTMLFieldSetElement).disabled).toBe(true);

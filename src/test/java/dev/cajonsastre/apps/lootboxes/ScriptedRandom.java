@@ -13,6 +13,10 @@ final class ScriptedRandom implements RandomGenerator {
     static final int RARE = 9600;
     static final int LEGENDARY = 9999;
 
+    /** LB-33: lo que da un repetido. */
+    static final int ORB = 0;
+    static final int BALL = 1;
+
     private final Deque<Integer> next = new ArrayDeque<>();
     private final Random rest = new Random(7);
 
@@ -28,6 +32,13 @@ final class ScriptedRandom implements RandomGenerator {
             for (int i = start; i < rolls.length; i += 2) {
                 next.add(rolls[i]);
             }
+        }
+    }
+
+    /** Otras tiradas, tal cual. */
+    void then(int... rolls) {
+        for (int roll : rolls) {
+            next.add(roll);
         }
     }
 

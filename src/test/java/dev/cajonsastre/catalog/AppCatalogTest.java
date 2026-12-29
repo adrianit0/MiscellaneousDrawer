@@ -74,14 +74,14 @@ class AppCatalogTest {
         assertThat(worklog.planned()).isFalse();
         AppManifest lootboxes = catalog.find("lootboxes").orElseThrow().manifest();
         assertThat(lootboxes.name()).isEqualTo("Lootboxes");
-        assertThat(lootboxes.description()).isEqualTo("Cofres que se consiguen con los PE de Gestask");
+        assertThat(lootboxes.description()).isEqualTo("Abre los cofres de tu inventario");
         assertThat(lootboxes.icon()).isEqualTo("chest");
         assertThat(lootboxes.color()).isEqualTo(AppColor.ORANGE);
         assertThat(lootboxes.category()).isEqualTo(AppCategory.LEISURE);
         assertThat(lootboxes.planned()).isFalse();
         AppManifest inventory = catalog.find("inventory").orElseThrow().manifest();
         assertThat(inventory.name()).isEqualTo("Inventario");
-        assertThat(inventory.description()).isEqualTo("Los objetos conseguidos en los cofres");
+        assertThat(inventory.description()).isEqualTo("Tokens, cofres, objetos, Pokédex y tienda");
         assertThat(inventory.icon()).isEqualTo("inventory");
         assertThat(inventory.color()).isEqualTo(AppColor.VIOLET);
         assertThat(inventory.category()).isEqualTo(AppCategory.LEISURE);

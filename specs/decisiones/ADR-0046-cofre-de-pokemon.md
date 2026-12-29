@@ -1,6 +1,6 @@
 # ADR-0046: Cofre de Pokémon en «Lootboxes» y Pokédex en «Inventario»
 
-- Estado: aceptada (2026-12-28, con las respuestas del usuario y la aprobación del plan del sprint 26)
+- Estado: aceptada (2026-12-28, con las respuestas del usuario y la aprobación del plan del sprint 26). Los tokens, las balls y la Tienda llegan con [ADR-0047](ADR-0047-tokens-balls-y-tienda.md)
 - Requisitos: LB-28, LB-30 a LB-38, LB-41, LB-42, IN-06, IN-07 e IN-13 a IN-17 (nuevos); cambian LB-10, LB-11, LB-14, LB-20 a LB-23, LB-25, IN-01, IN-04, IN-10 e IN-21
 - Modifica: ADR-0026 (un solo tipo de cofre y un inventario sin secciones) y el principio 4 de la constitución y S-15 (destino nuevo: PokéAPI)
 

@@ -15,13 +15,13 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * GT-120: los PE cerrados de cada día, leídos de {@code calendar-month-get}, para «Lootboxes» (ADR-0026). Nunca hace
+ * GT-120: los PE cerrados de cada día, leídos de {@code calendar-month-get}, para «Inventario» (ADR-0047). Nunca hace
  * fallar la llamada reenviada, y la interfaz de «Gestask» no se entera de nada.
  */
 final class EffortPoints {
 
     static final String FUNCTION = "calendar-month-get";
-    static final String RECIPIENT = "lootboxes";
+    static final String RECIPIENT = "inventory";
     static final String TYPE = "effort-points";
 
     private static final Logger log = LoggerFactory.getLogger(EffortPoints.class);
@@ -72,7 +72,7 @@ final class EffortPoints {
             }
         } catch (Exception e) {
             // S-21: sin el contenido de la respuesta.
-            log.warn("No se pudieron pasar a «Lootboxes» los PE del calendario: {}", e.getClass().getSimpleName());
+            log.warn("No se pudieron pasar a «Inventario» los PE del calendario: {}", e.getClass().getSimpleName());
         }
     }
 }

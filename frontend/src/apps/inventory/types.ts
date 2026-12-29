@@ -1,6 +1,14 @@
 import { ApiError } from '../../platform';
 
-/** Un objeto del inventario (GET /items). */
+/** Lo que hay en el inventario (GET /items). */
+export interface Belongings {
+  /** IN-33: los que se pueden gastar y, por día, los bloqueados. */
+  tokens: { available: number; locked: { count: number; unlocksAt: string }[] };
+  chests: { kind: string; name: string; count: number }[];
+  items: InventoryItem[];
+}
+
+/** Un orbe o una ball. */
 export interface InventoryItem {
   id: string;
   name: string;
@@ -29,6 +37,50 @@ export interface PokedexEntry {
   number: number;
   sprite: string;
   caught: Caught | null;
+}
+
+/** Un producto de la Tienda; max, los que se pueden comprar; missing y blocked, IN-25. */
+export interface Offer {
+  id: string;
+  name: string;
+  price: { id: string; name: string; count: number };
+  max: number;
+  missing: number | null;
+  blocked: string | null;
+}
+
+/** La Tienda (GET /shop). */
+export interface ShopData {
+  tokens: number;
+  balls: { id: string; name: string; rarity: string; count: number }[];
+  products: Offer[];
+}
+
+export function isBall(id: string): boolean {
+  return id.startsWith('ball-');
+}
+
+/** IN-22: cuánto de lo que se gasta. */
+export function priceLabel(id: string, name: string, count: number): string {
+  if (id === 'token') return count === 1 ? '1 token' : `${count} tokens`;
+  return `${count} ${name}`;
+}
+
+/** IN-22: qué da un producto. */
+export function gives(offer: Offer): string {
+  if (offer.id === 'basic') return 'De 1 a 3 orbes';
+  if (offer.id === 'pokemon') return 'De 1 a 3 Pokémon';
+  if (isBall(offer.id)) return `1 ${offer.name}`;
+  return '1 Pokémon que te falta';
+}
+
+/** IN-25: cuántos faltan de la rareza de un cofre especial, o por qué no se puede comprar. */
+export function missingLabel(offer: Offer): string | null {
+  if (offer.blocked === 'complete') return 'Ya tienes todos los de esta rareza';
+  if (offer.blocked === 'covered') return 'Tus cofres sin abrir ya cubren los que te faltan';
+  if (offer.blocked === 'pokedex_missing') return 'Falta descargar la Pokédex en Lootboxes';
+  if (offer.missing === null) return null;
+  return offer.missing === 1 ? 'Te falta 1' : `Te faltan ${offer.missing}`;
 }
 
 /** IN-10, LB-26: los colores y nombres de las rarezas. */

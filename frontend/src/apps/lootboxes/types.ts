@@ -1,20 +1,47 @@
 import { ApiError } from '../../platform';
 
-/** Un cofre desbloqueado sin abrir (GET /chests). */
+/** Un cofre sin abrir (GET /chests). */
 export interface Chest {
   id: string;
-  earnedOn: string;
+  kind: string;
 }
 
-/** LB-28, LB-30: el tipo de un cofre, que se elige al abrirlo. */
-export type Kind = 'basic' | 'pokemon';
+/** LB-30: un tipo de cofre; rarity, la que garantiza un especial. */
+export interface Kind {
+  id: string;
+  label: string;
+  one: string;
+  many: string;
+  rarity?: string;
+}
 
-export const KINDS: readonly { id: Kind; label: string }[] = [
-  { id: 'basic', label: 'Básico' },
-  { id: 'pokemon', label: 'Pokémon' },
+/** LB-28: en el orden en que se muestran. */
+export const KINDS: readonly Kind[] = [
+  { id: 'basic', label: 'Orbes', one: 'cofre de orbes', many: 'cofres de orbes' },
+  { id: 'pokemon', label: 'Pokémon', one: 'cofre de Pokémon', many: 'cofres de Pokémon' },
+  special('common', 'común', 'comunes'),
+  special('uncommon', 'poco común', 'poco comunes'),
+  special('rare', 'raro', 'raros'),
+  special('epic', 'épico', 'épicos'),
+  special('legendary', 'legendario', 'legendarios'),
 ];
 
-/** Una recompensa: un orbe de la tabla de botín (LB-12) o un Pokémon (LB-32). */
+function special(rarityId: string, one: string, many: string): Kind {
+  return {
+    id: `special-${rarityId}`,
+    label: `Especial ${one}`,
+    one: `cofre especial ${one}`,
+    many: `cofres especiales ${many}`,
+    rarity: rarityId,
+  };
+}
+
+/** LB-28: los tipos de los que hay cofres, con cuántos. */
+export function groups(chests: readonly Chest[]): { kind: Kind; count: number }[] {
+  return KINDS.map((kind) => ({ kind, count: chests.filter((c) => c.kind === kind.id).length })).filter((g) => g.count > 0);
+}
+
+/** Una recompensa: un orbe de la tabla de botín (LB-12), una ball (LB-33) o un Pokémon (LB-32). */
 export interface Item {
   id: string;
   name: string;
@@ -22,7 +49,7 @@ export interface Item {
   /** Solo en un Pokémon. */
   number?: number;
   sprite?: string;
-  /** LB-33: el Pokémon repetido al que sustituye este orbe. */
+  /** LB-33: el Pokémon repetido al que sustituye este orbe o esta ball. */
   duplicateOf?: string;
 }
 
@@ -77,8 +104,7 @@ export function chestsLabel(n: number): string {
 
 /** LB-23 */
 export function confirmLabel(n: number, kind: Kind): string {
-  if (kind === 'pokemon') return n === 1 ? 'Se abrirá 1 cofre de Pokémon.' : `Se abrirán ${n} cofres de Pokémon.`;
-  return n === 1 ? 'Se abrirá 1 cofre básico.' : `Se abrirán ${n} cofres básicos.`;
+  return n === 1 ? `Se abrirá 1 ${kind.one}.` : `Se abrirán ${n} ${kind.many}.`;
 }
 
 /** LB-42 */

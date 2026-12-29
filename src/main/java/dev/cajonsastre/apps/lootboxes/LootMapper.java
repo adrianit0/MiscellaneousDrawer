@@ -1,5 +1,6 @@
 package dev.cajonsastre.apps.lootboxes;
 
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -11,7 +12,11 @@ import java.util.List;
 public interface LootMapper {
 
     /** Un cofre; openedAt es null si no se ha abierto. */
-    record Chest(String id, String earnedOn, String openedAt) {
+    record Chest(String id, String kind, String openedAt) {
+    }
+
+    /** LB-09: los cofres que dio un día antes de los tokens, y los que seguían sin abrir. */
+    record LegacyDay(String day, int earned, int unopened) {
     }
 
     /**
@@ -30,36 +35,34 @@ public interface LootMapper {
         }
     }
 
-    // LB-01
+    // LB-09
 
+    /** La fecha de inicio de los cofres antiguos; null si nunca los hubo o ya pasaron a tokens. */
     @Select("SELECT value FROM meta WHERE key = 'started_on'")
     String startedOn();
 
-    @Insert("INSERT OR IGNORE INTO meta (key, value) VALUES ('started_on', #{day})")
-    void start(@Param("day") String day);
+    @Select("SELECT day, earned, unopened FROM legacy_day ORDER BY day")
+    List<LegacyDay> legacyDays();
 
-    // LB-02
+    @Delete("DELETE FROM meta WHERE key = 'started_on'")
+    void forgetStart();
 
-    @Select("SELECT chests FROM day_points WHERE day = #{day}")
-    Integer chests(@Param("day") String day);
+    @Delete("DELETE FROM legacy_day")
+    void forgetLegacyDays();
 
-    @Insert("""
-            INSERT INTO day_points (day, points, chests) VALUES (#{day}, #{points}, #{chests})
-            ON CONFLICT (day) DO UPDATE SET points = max(points, excluded.points), chests = max(chests, excluded.chests)""")
-    void saveDay(@Param("day") String day, @Param("points") double points, @Param("chests") int chests);
+    // LB-07
 
-    @Insert("INSERT INTO chest (id, earned_on, seq) VALUES (#{id}, #{day}, #{seq})")
-    void insertChest(@Param("id") String id, @Param("day") String day, @Param("seq") int seq);
+    /** Uno que ya se conoce se ignora. */
+    @Insert("INSERT OR IGNORE INTO chest (id, kind) VALUES (#{id}, #{kind})")
+    void insertChest(@Param("id") String id, @Param("kind") String kind);
 
-    // LB-05, LB-10, LB-11
+    // LB-10, LB-11
 
-    /** Los desbloqueados sin abrir: los conseguidos hasta lastDay, del más antiguo al más nuevo. */
-    @Select("""
-            SELECT id, earned_on AS earnedOn, opened_at AS openedAt FROM chest
-            WHERE opened_at IS NULL AND earned_on <= #{lastDay} ORDER BY earned_on, seq""")
-    List<Chest> unlocked(@Param("lastDay") String lastDay);
+    /** Los que están sin abrir, del más antiguo al más nuevo. */
+    @Select("SELECT id, kind, opened_at AS openedAt FROM chest WHERE opened_at IS NULL ORDER BY seq")
+    List<Chest> unopened();
 
-    @Select("SELECT id, earned_on AS earnedOn, opened_at AS openedAt FROM chest WHERE id = #{id}")
+    @Select("SELECT id, kind, opened_at AS openedAt FROM chest WHERE id = #{id}")
     Chest find(@Param("id") String id);
 
     @Update("UPDATE chest SET opened_at = #{at} WHERE id = #{id} AND opened_at IS NULL")
@@ -70,7 +73,7 @@ public interface LootMapper {
 
     // LB-14, LB-15
 
-    @Select("SELECT id FROM chest WHERE opened_at IS NOT NULL AND delivered = 0 ORDER BY opened_at, earned_on, seq")
+    @Select("SELECT id FROM chest WHERE opened_at IS NOT NULL AND delivered = 0 ORDER BY opened_at, seq")
     List<String> undelivered();
 
     @Select("SELECT item_id FROM reward WHERE chest_id = #{chest} ORDER BY position")

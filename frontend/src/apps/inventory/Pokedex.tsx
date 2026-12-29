@@ -23,7 +23,7 @@ export function Pokedex() {
       <Status loaded={data !== null} error={error} onRetry={reload} />
       {entries && entries.length === 0 && (
         <div className={styles.empty}>
-          <p>La Pokédex todavía no está descargada. Se descarga en Lootboxes, al elegir el cofre de Pokémon.</p>
+          <p>La Pokédex todavía no está descargada. Se descarga en Lootboxes.</p>
           <a href="#/apps/lootboxes">Ir a Lootboxes</a>
         </div>
       )}

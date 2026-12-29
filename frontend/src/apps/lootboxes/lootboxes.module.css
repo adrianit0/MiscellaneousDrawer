@@ -47,7 +47,9 @@
 /* LB-28 */
 .kinds {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
   margin: 0;
   padding: 6px 16px 10px;
   border: 1px solid var(--border);
@@ -114,7 +116,7 @@
   height: 96px;
 }
 
-/* LB-28: el de Pokémon, rojo por arriba y claro por abajo. */
+/* LB-28: el de Pokémon, rojo por arriba y claro por abajo; uno especial, con la tapa del color de su rareza. */
 .pokemon {
   --lid: var(--error);
   --base: var(--text);
@@ -226,6 +228,50 @@
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fff 0, var(--rarity) 40%, color-mix(in srgb, var(--rarity) 55%, black) 100%);
   box-shadow: 0 0 12px color-mix(in srgb, var(--rarity) 50%, transparent);
+}
+
+/* LB-33: una ball: la mitad de arriba de su color, la banda y el botón. */
+.ball {
+  --top: var(--error);
+  --bottom: var(--text);
+  --line: var(--bg);
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--top) 0 44%, var(--line) 44% 56%, var(--bottom) 56%);
+}
+
+.ball::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 6px;
+  height: 6px;
+  margin: auto;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.ball[data-ball='ball-super'] {
+  --top: var(--blue);
+}
+
+.ball[data-ball='ball-ultra'] {
+  --top: var(--gold);
+}
+
+.ball[data-ball='ball-luxury'] {
+  --top: var(--bg);
+  --bottom: var(--bg);
+  --line: var(--orange);
+}
+
+.ball[data-ball='ball-master'] {
+  --top: var(--violet);
 }
 
 /* LB-42: el sprite, de 96 píxeles, sin suavizar. */

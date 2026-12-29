@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.random.RandomGenerator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -51,6 +52,12 @@ final class PokemonTable {
     static int pick(String rarity, RandomGenerator random) {
         List<Integer> numbers = BY_RARITY.get(rarity);
         return numbers.get(random.nextInt(numbers.size()));
+    }
+
+    /** LB-39: uno de los de esa rareza que no han salido, todos con la misma probabilidad; vacío si ya salieron todos. */
+    static OptionalInt pickMissing(String rarity, Set<Integer> won, RandomGenerator random) {
+        List<Integer> missing = BY_RARITY.get(rarity).stream().filter(n -> !won.contains(n)).toList();
+        return missing.isEmpty() ? OptionalInt.empty() : OptionalInt.of(missing.get(random.nextInt(missing.size())));
     }
 
     /** LB-14: el identificador de un Pokémon como recompensa. */
